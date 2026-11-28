@@ -1,0 +1,2 @@
+Reef models (models/reef/*.glb): "Coral Reef and Underwater Scenery" pack from 3dassets.dev - CC0 1.0 (no attribution required). https://3dassets.dev/packs/underwater-reef-worlds
+Background (bg/seafloor.webp): "Clear Blue Ocean Underwater" by Jess Loiterton on Pexels - Pexels License (free, no attribution required). https://www.pexels.com/photo/clear-blue-ocean-underwater-5231680/
