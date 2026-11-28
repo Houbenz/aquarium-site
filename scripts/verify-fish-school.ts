@@ -73,8 +73,9 @@ function simulate(label: string, count: number, reducedMotion: boolean, aspect: 
 
   const dt = 1 / 60
   const totalFrames = 60 * 150 // 150 simulated seconds
-  // Schools are assigned round-robin by index in the constructor
-  const schoolCount = reducedMotion ? 1 : count >= 55 ? flock.schools : 2
+  // Fish are recruited into school slots as groups spawn, so membership is
+  // read back from the school each frame rather than assumed.
+  const schoolCount = 8
   const perSchool: THREE.Vector3[] = []
   const perSchoolHead: THREE.Vector3[] = []
   for (let k = 0; k < schoolCount; k++) {
@@ -137,12 +138,12 @@ function simulate(label: string, count: number, reducedMotion: boolean, aspect: 
       prevHead[i * 3 + 2] = headAxis.z
       prevFade[i] = fv
 
-      if (warm && fv > 0.5) {
+      const k = school.schoolIdOf(i)
+      if (warm && fv > 0.5 && k >= 0) {
         s.minY = Math.min(s.minY, pos.y)
         s.maxY = Math.max(s.maxY, pos.y)
         s.minZ = Math.min(s.minZ, pos.z)
         s.maxZ = Math.max(s.maxZ, pos.z)
-        const k = i % schoolCount
         perSchool[k].add(pos)
         perSchoolHead[k].add(headAxis)
         members[k]++
@@ -155,7 +156,8 @@ function simulate(label: string, count: number, reducedMotion: boolean, aspect: 
       centroid.copy(perSchool[k]).divideScalar(members[k])
       meanHead.copy(perSchoolHead[k]).divideScalar(members[k])
       const alignment = meanHead.length() // 1 = all heading the same way
-      for (let i = k; i < count; i += schoolCount) {
+      for (let i = 0; i < count; i++) {
+        if (school.schoolIdOf(i) !== k) continue
         school.mesh.getMatrixAt(i, m)
         pos.setFromMatrixPosition(m)
         if (fade.getX(i) <= 0.5) continue

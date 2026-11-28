@@ -1,6 +1,5 @@
 import * as THREE from 'three'
 import {
-  aquariumBounds,
   camera as camConfig,
   fishCounts,
   fishVisual,
@@ -9,6 +8,7 @@ import {
   schoolBand,
   schoolDepth,
   schoolPath,
+  schoolSizes,
 } from './config'
 import { createFishGeometry } from './fishGeometry'
 import {
@@ -83,26 +83,45 @@ type Boid = {
 }
 
 /**
- * A school steers toward one slowly moving leader target, so the whole group
- * sweeps the scene together. `split` ramps the two sub-groups apart and back.
+ * One migrating group. A school is spawned fully off-screen right, crosses the
+ * frame once travelling -X behind a smoothly drifting leader, and is recycled
+ * once its last fish is past the left edge. `split` ramps two sub-groups apart
+ * and back together again mid-crossing.
  */
 type School = {
+  active: boolean
+  /** Fish currently assigned to this school. */
+  members: number
+  /** Leader position the fish steer their slots from. */
   target: THREE.Vector3
-  splitDir: THREE.Vector3
-  /** Patrol coordinate along X; the sine sway is added on top. */
+  /** Leader X; decreases monotonically across the whole crossing. */
   x: number
-  dirX: number
+  /** Height as a fraction of the swim band, so it tracks camera dives. */
+  bandFrac: number
+  depth: number
+  /** Travel speed in world units per second along -X. */
   speed: number
-  t: number
-  freqY: number
-  freqZ: number
-  phaseX: number
-  phaseY: number
-  phaseZ: number
+  /** Half-length of the fish cloud along X, used for the spawn edge. */
+  radius: number
+  /** Actual cloud extent ahead of / behind the leader, measured at spawn. */
+  frontReach: number
+  rearReach: number
   baseScale: number
+  crossSeconds: number
+  t: number
+  driftAmp: number
+  driftFreq: number
+  driftPhase: number
+  climbRate: number
+  zFreq: number
+  zPhase: number
+  splitDir: THREE.Vector3
   split: number
   splitGoal: number
-  splitTimer: number
+  splitAt: number
+  mergeAt: number
+  /** Safety valve: ends a crossing that somehow never reached the left edge. */
+  forceEnd: boolean
 }
 
 type SwimUniforms = {
@@ -110,12 +129,15 @@ type SwimUniforms = {
   uSwimAmp: { value: number }
 }
 
-/** Fade state machine: ramping in, fully visible, or ramping out to a respawn. */
+/** Fade state machine: ramping in, fully visible, or ramping out to recycling. */
 const PHASE_IN = 0
 const PHASE_HOLD = 1
 const PHASE_OUT = 2
-/** Ramping out of the fish budget: fades to nothing and stays there. */
+/** Ramping out of the fish budget: fades to nothing and is parked. */
 const PHASE_RETIRE = 3
+
+/** Fish index value meaning "parked in the pool, not in any school". */
+const NO_SCHOOL = -1
 
 /**
  * Swim pitch cap in radians — tighter than FISH_MAX_PITCH, so the heading the
@@ -124,11 +146,41 @@ const PHASE_RETIRE = 3
  */
 const SWIM_MAX_PITCH = 0.42
 
+/** Where parked fish wait: far off-screen right, invisible and unsimulated. */
+const PARK_X = 200
+
+/** Half-length of a school's slot cloud along X, as a multiple of its radius. */
+const SLOT_X_SPAN = 1.2
+
+/**
+ * Half-length assumed for a cloud before it is drawn. A handful of fish never
+ * spans the full slot range, so the nominal width would over-state how long a
+ * school covers the frame — which is exactly how a gap opens.
+ */
+const SLOT_X_REACH = SLOT_X_SPAN * 0.5
+
+export type FishLifecycleEvent = 'spawn' | 'despawn'
+
+/**
+ * Test hook signature. Primitives only, so observing the migration costs no
+ * allocation. `halfWidth` is the frustum half-width at the fish's own depth.
+ */
+export type FishLifecycleListener = (
+  event: FishLifecycleEvent,
+  fish: number,
+  school: number,
+  x: number,
+  y: number,
+  z: number,
+  halfWidth: number,
+) => void
+
 export class FishSchool {
   readonly mesh: THREE.InstancedMesh
   private readonly boids: Boid[] = []
   private readonly schools: School[] = []
-  private readonly schoolOf: Uint8Array
+  /** School slot per fish, or NO_SCHOOL while parked in the pool. */
+  private readonly schoolOf: Int8Array
   private readonly subGroup: Uint8Array
   /** Stable per-fish offset inside its school's cloud (3 floats each). */
   private readonly slot: Float32Array
@@ -163,6 +215,7 @@ export class FishSchool {
   private readonly _cohesion = new THREE.Vector3()
   private readonly _separation = new THREE.Vector3()
   private readonly _target = new THREE.Vector3()
+  private readonly _travel = new THREE.Vector3()
   private readonly _desiredVel = new THREE.Vector3()
   private readonly _newVel = new THREE.Vector3()
   private readonly _dirA = new THREE.Vector3()
@@ -188,13 +241,32 @@ export class FishSchool {
   private pbrMaterial: THREE.MeshStandardMaterial | null = null
   /** Procedural body is ~3.7 units long; shrink it until the unit-length glTF lands. */
   private scaleMul = 0.32
-  private viewHalfW = 9.4
+  /** Frustum, kept as the raw terms so edges can be solved at any depth. */
+  private tanHalfFov = Math.tan(THREE.MathUtils.degToRad(27.5))
+  private aspect = 16 / 9
+  private camZ = 10
   private viewHalfH = 5.2
-  private travelX = 10.8
-  private exitX = 19
   private bandMin = -1.6
   private bandMax = 4.4
   private yShift = 0
+  /** Scales the size classes down when the fish budget is smaller than desktop. */
+  private readonly sizeScale: number
+  /** How many schools may share the frame; extra slots only cover exits. */
+  private readonly concurrent: number
+  /** Per-slot seconds until a school enters / leaves the frame (pacing scratch). */
+  private readonly enterIn: Float32Array
+  private readonly exitIn: Float32Array
+  private readonly covered: Uint8Array
+  /** Leading / trailing fish of each school, measured on the previous frame. */
+  private readonly schoolMinX: Float32Array
+  private readonly schoolMaxX: Float32Array
+  /** Seconds a new school should already be on screen before the others leave. */
+  private spawnOverlap: number = schoolPath.overlap[0]
+  /** Minimum spacing between spawns. */
+  private spawnCooldown = 0
+  private lastClass = -1
+  private openingDone = false
+  private lifecycle: FishLifecycleListener | null = null
   /** Slow clock driving the per-fish jitter. */
   private wanderClock = 0
   /**
@@ -208,8 +280,9 @@ export class FishSchool {
     this.reducedMotion = reducedMotion
     this.activeCount = count
     this.pendingCount = count
+    this.sizeScale = THREE.MathUtils.clamp(count / schoolSizes.referenceBudget, 0.2, 1)
 
-    this.schoolOf = new Uint8Array(count)
+    this.schoolOf = new Int8Array(count).fill(NO_SCHOOL)
     this.subGroup = new Uint8Array(count)
     this.slot = new Float32Array(count * 3)
     this.scales = new Float32Array(count)
@@ -228,10 +301,19 @@ export class FishSchool {
     this.roll = new Float32Array(count)
     this.yaw = new Float32Array(count)
 
-    const schoolCount = reducedMotion ? 1 : count >= 55 ? flock.schools : 2
-    for (let s = 0; s < schoolCount; s++) {
-      this.schools.push(this.createSchool(s, schoolCount))
-    }
+    const concurrent = reducedMotion
+      ? schoolSizes.reducedMotionSchools
+      : count <= 40
+        ? schoolSizes.mobileSchools
+        : schoolSizes.desktopSchools
+    this.concurrent = concurrent
+    const slots = concurrent + (reducedMotion ? 1 : schoolSizes.spareSlots)
+    for (let s = 0; s < slots; s++) this.schools.push(createIdleSchool())
+    this.enterIn = new Float32Array(slots)
+    this.exitIn = new Float32Array(slots)
+    this.covered = new Uint8Array(slots)
+    this.schoolMinX = new Float32Array(slots)
+    this.schoolMaxX = new Float32Array(slots)
 
     const geometry = createFishGeometry()
     const proceduralMat = new THREE.ShaderMaterial({
@@ -264,10 +346,6 @@ export class FishSchool {
     const colors = new Float32Array(count * 3)
 
     for (let i = 0; i < count; i++) {
-      const school = this.schools[i % schoolCount]
-      this.schoolOf[i] = i % schoolCount
-      this.subGroup[i] = Math.random() < 0.5 ? 0 : 1
-
       this.boids.push({
         position: new THREE.Vector3(),
         velocity: new THREE.Vector3(),
@@ -291,9 +369,8 @@ export class FishSchool {
       this.fadeOutRate[i] =
         1 / (fishVisual.fadeOutSeconds * fadeScale * THREE.MathUtils.lerp(0.85, 1.15, Math.random()))
 
-      this.randomizeSlot(i)
       this.sizeFactor[i] = Math.random()
-      this.scales[i] = this.resolveScale(i)
+      this.scales[i] = fishVisual.scaleMin * this.scaleMul
 
       const hex = palette.fish[i % palette.fish.length]
       const c = new THREE.Color(hex)
@@ -304,14 +381,9 @@ export class FishSchool {
       colors[i * 3 + 1] = c.g
       colors[i * 3 + 2] = c.b
 
-      // Page load: everyone starts invisible inside the school cloud and the
-      // whole group ramps in, staggered, instead of popping into frame.
-      this.placeInCloud(i, school)
-      this.fade[i] = 0
-      this.fadeArr[i] = 0
-      this.fadePhase[i] = PHASE_IN
-      this.spawnDelay[i] = Math.random() * fishVisual.loadStagger
-      this.writeInstance(i, this.boids[i])
+      // Nobody starts in a school: the pool is drained by the spawn scheduler,
+      // which only ever releases fish from outside the right edge.
+      this.park(i)
     }
 
     this.colorAttr = new THREE.InstancedBufferAttribute(colors, 3)
@@ -335,40 +407,16 @@ export class FishSchool {
     return attr
   }
 
-  private createSchool(index: number, total: number): School {
-    const dirX = index % 2 === 0 ? 1 : -1
-    const spread = total > 1 ? (index / (total - 1) - 0.5) * 1.6 : 0
-    return {
-      target: new THREE.Vector3(spread * 8, camConfig.baseY, (index - (total - 1) / 2) * 3),
-      splitDir: new THREE.Vector3(0, 1, 0),
-      x: spread * 8,
-      dirX,
-      speed: schoolPath.speed * THREE.MathUtils.lerp(0.85, 1.15, Math.random()),
-      t: Math.random() * 40,
-      freqY: THREE.MathUtils.lerp(0.11, 0.19, Math.random()),
-      freqZ: THREE.MathUtils.lerp(0.07, 0.13, Math.random()),
-      phaseX: Math.random() * Math.PI * 2,
-      phaseY: Math.random() * Math.PI * 2,
-      phaseZ: Math.random() * Math.PI * 2,
-      baseScale: THREE.MathUtils.lerp(fishVisual.scaleMin, fishVisual.scaleMax, Math.random()),
-      split: 0,
-      splitGoal: 0,
-      splitTimer: THREE.MathUtils.lerp(schoolPath.mergedHold[0], schoolPath.mergedHold[1], Math.random()),
-    }
-  }
-
   /** Size is consistent within a school: school base × a few percent of jitter. */
-  private resolveScale(i: number): number {
-    const school = this.schools[this.schoolOf[i]]
+  private resolveScale(i: number, s: School): number {
     const jitter = 1 + (this.sizeFactor[i] - 0.5) * fishVisual.sizeJitter
-    return school.baseScale * jitter * this.scaleMul
+    return s.baseScale * jitter * this.scaleMul
   }
 
-  private randomizeSlot(i: number): void {
-    const r = flock.slotRadius
-    this.slot[i * 3] = (Math.random() - 0.5) * r * 2.4
-    this.slot[i * 3 + 1] = (Math.random() - 0.5) * r * 0.9
-    this.slot[i * 3 + 2] = (Math.random() - 0.5) * r * 1.8
+  private randomizeSlot(i: number, radius: number): void {
+    this.slot[i * 3] = (Math.random() - 0.5) * radius * SLOT_X_SPAN * 2
+    this.slot[i * 3 + 1] = (Math.random() - 0.5) * radius * 0.9
+    this.slot[i * 3 + 2] = (Math.random() - 0.5) * radius * 1.8
   }
 
   private async tryUpgradeToGltf(): Promise<void> {
@@ -420,7 +468,9 @@ export class FishSchool {
     // glTF is already targetLength units long — drop the procedural scale mul
     this.scaleMul = 1
     for (let i = 0; i < count; i++) {
-      this.scales[i] = this.resolveScale(i)
+      const id = this.schoolOf[i]
+      this.scales[i] =
+        id === NO_SCHOOL ? fishVisual.scaleMin * this.scaleMul : this.resolveScale(i, this.schools[id])
       const c = new THREE.Color(
         this.colorAttr.getX(i),
         this.colorAttr.getY(i),
@@ -433,33 +483,90 @@ export class FishSchool {
     this.mesh.instanceMatrix.needsUpdate = true
 
     if (this.holdForModel) {
-      // Still invisible: release the hold and let the school fade in as glTF
+      // Still invisible: release the hold and let the first school swim in as glTF
       this.holdForModel = false
     } else {
       // Arrived late (slow network): dissolve the stand-ins into the haze and
-      // let them swim back in as the real model instead of swapping in frame.
+      // let the schools re-form as the real model instead of swapping in frame.
       for (let i = 0; i < count; i++) {
-        if (this.fadePhase[i] !== PHASE_IN) this.fadePhase[i] = PHASE_OUT
+        if (this.schoolOf[i] !== NO_SCHOOL && this.fadePhase[i] !== PHASE_IN) {
+          this.fadePhase[i] = PHASE_OUT
+        }
       }
+      for (const s of this.schools) s.forceEnd = true
     }
 
     oldGeo.dispose()
     oldMat.dispose()
   }
 
-  /** Visible extents at the school's depth, so bands scale with the viewport. */
+  /** Frustum terms, so spawn / exit edges follow resizes and portrait layouts. */
   setViewport(cam: THREE.PerspectiveCamera): void {
-    const dist = Math.max(cam.position.z, 4)
-    const halfH = Math.tan(THREE.MathUtils.degToRad(cam.fov * 0.5)) * dist
-    this.viewHalfH = halfH
-    this.viewHalfW = halfH * Math.max(cam.aspect, 0.4)
-    this.travelX = Math.min(this.viewHalfW * schoolPath.travelMargin, aquariumBounds.x * 0.8)
-    this.exitX = Math.max(
-      this.travelX + 5,
-      Math.min(this.viewHalfW * schoolPath.exitMargin, aquariumBounds.x * 1.2),
+    this.tanHalfFov = Math.tan(THREE.MathUtils.degToRad(cam.fov * 0.5))
+    this.aspect = Math.max(cam.aspect, 0.4)
+    this.camZ = Math.max(cam.position.z, 4)
+    this.viewHalfH = this.halfHeightAt(0)
+    this.bandMin = camConfig.baseY + this.yShift + this.viewHalfH * schoolBand.low
+    this.bandMax = camConfig.baseY + this.yShift + this.viewHalfH * schoolBand.high
+  }
+
+  /** Visible half-height of the frustum at world depth `z`. */
+  halfHeightAt(z: number): number {
+    return this.tanHalfFov * Math.max(this.camZ - z, 1)
+  }
+
+  /** Visible half-width of the frustum at world depth `z`. */
+  halfWidthAt(z: number): number {
+    return this.halfHeightAt(z) * this.aspect
+  }
+
+  /**
+   * Distance a school travels while any part of it is on screen. Crossing times
+   * are measured against this rather than the bare frustum width, so a narrow
+   * portrait view does not leave schools crawling in from off-screen.
+   */
+  private visibleSpan(s: School): number {
+    return 2 * this.halfWidthAt(s.depth) + s.frontReach + s.rearReach
+  }
+
+  /**
+   * Seconds a freshly spawned school spends off-screen before entering frame,
+   * taken at the slowest depth so the pacing guard is never caught short.
+   */
+  private estimateEntrySeconds(speedScale: number): number {
+    return Math.max(
+      this.entrySecondsAt(schoolDepth.back + 2.5, speedScale),
+      this.entrySecondsAt(schoolDepth.nearest, speedScale),
     )
-    this.bandMin = camConfig.baseY + this.yShift + halfH * schoolBand.low
-    this.bandMax = camConfig.baseY + this.yShift + halfH * schoolBand.high
+  }
+
+  /**
+   * Worst case for a school not spawned yet: slowest crossing, and a cloud so
+   * tight that no fish reaches the frame ahead of its leader.
+   */
+  private entrySecondsAt(z: number, speedScale: number): number {
+    const r = flock.slotRadius
+    const cross = schoolPath.crossSecondsFar * (1 + schoolPath.speedJitter)
+    const speed = ((2 * this.halfWidthAt(z)) / cross) * speedScale
+    const spawnX = this.halfWidthAt(z - r) + r + schoolPath.edgeMargin
+    return Math.max(spawnX - this.halfWidthAt(z), 0) / Math.max(speed, 0.05)
+  }
+
+  /** Observe spawn / despawn positions (headless checks). */
+  setLifecycleListener(fn: FishLifecycleListener | null): void {
+    this.lifecycle = fn
+  }
+
+  /** School slot a fish belongs to, or -1 while parked. */
+  schoolIdOf(i: number): number {
+    return this.schoolOf[i]
+  }
+
+  /** Schools currently crossing the frame. */
+  activeSchools(): number {
+    let n = 0
+    for (const s of this.schools) if (s.active) n++
+    return n
   }
 
   setActiveCount(count: number): void {
@@ -471,19 +578,17 @@ export class FishSchool {
     if (next < prevPending) {
       // Retire the surplus through the fade; mesh.count shrinks in update()
       // once they are invisible, so instances never blink out.
-      for (let i = next; i < this.activeCount; i++) this.fadePhase[i] = PHASE_RETIRE
+      for (let i = next; i < this.activeCount; i++) {
+        if (this.schoolOf[i] !== NO_SCHOOL) this.fadePhase[i] = PHASE_RETIRE
+      }
       return
     }
 
-    // Growing again: revive whatever was still retiring, then bring in the rest
+    // Growing again: revive whatever was still retiring inside a school
     for (let i = prevPending; i < Math.min(next, this.activeCount); i++) {
-      if (this.fadePhase[i] !== PHASE_RETIRE) continue
-      if (this.fade[i] > 0.05) this.fadePhase[i] = PHASE_IN
-      else this.respawn(i)
-    }
-    for (let i = this.activeCount; i < next; i++) {
-      this.respawn(i)
-      this.spawnDelay[i] = Math.random() * fishVisual.loadStagger * 0.5
+      if (this.schoolOf[i] !== NO_SCHOOL && this.fadePhase[i] === PHASE_RETIRE) {
+        this.fadePhase[i] = PHASE_IN
+      }
     }
     if (next > this.activeCount) {
       this.activeCount = next
@@ -511,6 +616,7 @@ export class FishSchool {
       this.holdTimer += dt
       // Don't stall forever if the model is slow or missing
       if (this.holdTimer > 1.5) this.holdForModel = false
+      return
     }
     this.wanderClock = (this.wanderClock + dt) % 10000
     this.yShift = -depthBias
@@ -519,18 +625,25 @@ export class FishSchool {
 
     this.updateSchools(dt, speedScale)
     this.strideOffset = (this.strideOffset + 1) % this.updateStride
+    this.schoolMinX.fill(Infinity)
+    this.schoolMaxX.fill(-Infinity)
 
     for (let i = 0; i < n; i++) {
+      const id = this.schoolOf[i]
+      if (id === NO_SCHOOL) continue
       const b = this.boids[i]
       if (this.advanceFade(i, dt)) {
         this.writeInstance(i, b)
         continue
       }
+      if (this.schoolOf[i] === NO_SCHOOL) continue
       const skip = this.updateStride > 1 && i % this.updateStride !== this.strideOffset
       if (!skip) this.steerFish(i, dt, speedScale)
       b.position.addScaledVector(b.velocity, dt)
       this.advanceSwim(i, dt, speedScale)
       this.writeInstance(i, b, dt)
+      if (b.position.x < this.schoolMinX[id]) this.schoolMinX[id] = b.position.x
+      if (b.position.x > this.schoolMaxX[id]) this.schoolMaxX[id] = b.position.x
     }
 
     this.mesh.instanceMatrix.needsUpdate = true
@@ -551,64 +664,297 @@ export class FishSchool {
     this.mesh.count = this.activeCount
   }
 
-  /** Move each leader along its smooth path and schedule splits / merges. */
+  /**
+   * Drives every leader from right to left and releases the next school.
+   * Nothing here can reverse a school: `x` only ever decreases.
+   */
   private updateSchools(dt: number, speedScale: number): void {
-    const zMid = (schoolDepth.front + schoolDepth.back) * 0.5
-    const zHalf = (schoolDepth.front - schoolDepth.back) * 0.5 - 2.5
-    const bandMid = (this.bandMin + this.bandMax) * 0.5
-    const bandHalf = (this.bandMax - this.bandMin) * 0.5
+    const zMin = schoolDepth.back + 2.5
+    const zMax = schoolDepth.front - 2.5
+    const zHalf = (zMax - zMin) * 0.5
+    const lo = this.bandMin + 0.6
+    const hi = this.bandMax - 0.6
+    /** Schools with fish on screen right now. */
+    let onScreen = 0
 
-    for (const s of this.schools) {
+    for (let k = 0; k < this.schools.length; k++) {
+      const s = this.schools[k]
+      this.exitIn[k] = -1
+      if (!s.active) {
+        this.schoolMinX[k] = Infinity
+        this.schoolMaxX[k] = -Infinity
+        continue
+      }
       s.t += dt
-      s.x += s.dirX * s.speed * speedScale * dt
+      s.x -= s.speed * speedScale * dt
 
-      if (s.dirX > 0 ? s.x > this.travelX : s.x < -this.travelX) {
-        if (Math.random() < schoolPath.wrapChance) {
-          // Cross-screen loop: the school dissolves into the haze and swims
-          // back in from the opposite edge, same direction of travel.
-          s.x = -s.dirX * this.travelX
-          this.recycleSchool(s)
-        } else {
-          // Graceful group U-turn, just outside the frame
-          s.dirX *= -1
-        }
-      }
-
-      s.target.set(
-        s.x + Math.sin(s.t * 0.23 + s.phaseX) * 1.6,
-        bandMid + Math.sin(s.t * s.freqY * Math.PI * 2 + s.phaseY) * bandHalf * schoolPath.yAmplitude,
-        zMid + Math.sin(s.t * s.freqZ * Math.PI * 2 + s.phaseZ) * zHalf * schoolPath.zAmplitude,
+      const drift = Math.sin(s.t * s.driftFreq * Math.PI * 2 + s.driftPhase) * s.driftAmp
+      const climb = s.climbRate * Math.min(s.t, s.crossSeconds)
+      const y = THREE.MathUtils.clamp(THREE.MathUtils.lerp(lo, hi, s.bandFrac) + drift + climb, lo, hi)
+      const z = THREE.MathUtils.clamp(
+        s.depth + Math.sin(s.t * s.zFreq * Math.PI * 2 + s.zPhase) * zHalf * schoolPath.zAmplitude,
+        zMin,
+        zMax,
       )
+      s.target.set(s.x, y, z)
 
-      s.splitTimer -= dt
-      if (s.splitTimer <= 0) {
-        const splitting = s.splitGoal < 0.5
-        s.splitGoal = splitting ? 1 : 0
-        const range = splitting ? schoolPath.splitHold : schoolPath.mergedHold
-        s.splitTimer = THREE.MathUtils.lerp(range[0], range[1], Math.random())
-        if (splitting) {
-          // Mostly sideways / in depth: the swim band is too shallow for the
-          // sub-groups to separate vertically without leaving it.
-          s.splitDir
-            .set(
-              (Math.random() - 0.5) * 1.6,
-              (Math.random() - 0.5) * 0.45,
-              (Math.random() < 0.5 ? -1 : 1) * THREE.MathUtils.lerp(0.5, 1, Math.random()),
-            )
-            .normalize()
-        }
-      }
+      s.splitGoal = s.t >= s.splitAt && s.t < s.mergeAt ? 1 : 0
       // ~3 s ramp so the split and the merge both read as a slow drift
       s.split += (s.splitGoal - s.split) * (1 - Math.exp(-dt * 0.42))
+
+      const speed = Math.max(s.speed * speedScale, 0.05)
+      // The cloud covers the frame from when its leading fish crosses the right
+      // edge until its rearmost fish clears the left one — both well inside the
+      // spawn and recycle lines.
+      // Measured from where the fish actually are, so drift inside the cloud
+      // can't make a school leave earlier or arrive later than predicted.
+      const halfW = this.halfWidthAt(z)
+      const lead = Number.isFinite(this.schoolMinX[k]) ? this.schoolMinX[k] : s.x - s.frontReach
+      const tail = Number.isFinite(this.schoolMaxX[k]) ? this.schoolMaxX[k] : s.x + s.rearReach
+      this.enterIn[k] = (lead - halfW) / speed
+      this.exitIn[k] = (tail + halfW) / speed
+      if (this.enterIn[k] <= 0 && this.exitIn[k] > 0) onScreen++
+      // Safety valve: a crossing can never outlive several times its budget
+      if (s.t > (s.crossSeconds * 3 + 30) / speedScale) s.forceEnd = true
+    }
+
+    this.spawnCooldown -= dt
+    if (this.spawnCooldown > 0) return
+
+    // Spawn so the newcomer is on screen `spawnOverlap` seconds before the
+    // schools already in flight have finished crossing. Only schools actually
+    // on screen count toward the crowd limit: the ones still entering or
+    // already leaving are what keep the frame populated.
+    const due = this.coveredFor() - this.spawnOverlap - this.estimateEntrySeconds(speedScale)
+    if (due > 0 || onScreen >= this.concurrent) return
+
+    const opening = !this.openingDone
+    if (this.spawnSchool(opening ? schoolPath.openingProgress : 0)) {
+      this.openingDone = true
+      this.spawnOverlap =
+        THREE.MathUtils.lerp(schoolPath.overlap[0], schoolPath.overlap[1], Math.random()) / speedScale
+    }
+    this.spawnCooldown = schoolPath.spawnRetry
+  }
+
+  /**
+   * Seconds the frame stays occupied by the schools already in flight. Unions
+   * their visibility windows rather than taking the last exit, so a slow school
+   * that has not entered yet can't hide an imminent gap.
+   */
+  private coveredFor(): number {
+    this.covered.fill(0)
+    let until = 0
+    for (;;) {
+      let extended = false
+      for (let k = 0; k < this.schools.length; k++) {
+        if (this.covered[k] === 1 || this.exitIn[k] <= until) continue
+        if (this.enterIn[k] > until) continue
+        until = this.exitIn[k]
+        this.covered[k] = 1
+        extended = true
+      }
+      if (!extended) return until
     }
   }
 
-  private recycleSchool(s: School): void {
-    const id = this.schools.indexOf(s)
-    for (let i = 0; i < this.activeCount; i++) {
-      if (this.schoolOf[i] !== id) continue
-      if (this.fadePhase[i] !== PHASE_OUT) this.fadePhase[i] = PHASE_OUT
+  /** Round-robin-ish class pick that avoids two identical schools in a row. */
+  private pickSizeClass(): number {
+    const n = schoolSizes.classes.length
+    let k = Math.floor(Math.random() * n) % n
+    if (k === this.lastClass) k = (k + 1 + Math.floor(Math.random() * (n - 1))) % n
+    this.lastClass = k
+    return k
+  }
+
+  /**
+   * Fills a free slot with a new school, placed fully outside the right edge.
+   * `progress` > 0 starts it partway across (used once, on page load).
+   */
+  private spawnSchool(progress: number): boolean {
+    let slot = -1
+    for (let k = 0; k < this.schools.length; k++) {
+      if (!this.schools[k].active) {
+        slot = k
+        break
+      }
     }
+    if (slot < 0) return false
+
+    const limit = Math.min(this.activeCount, this.pendingCount)
+    let free = 0
+    for (let i = 0; i < limit; i++) if (this.schoolOf[i] === NO_SCHOOL) free++
+    const minSize = Math.min(schoolSizes.minCount, limit)
+    if (free < minSize) return false
+
+    const cls = schoolSizes.classes[this.pickSizeClass()]
+    const want = Math.round(
+      THREE.MathUtils.lerp(cls.count[0], cls.count[1], Math.random()) * this.sizeScale,
+    )
+    const size = Math.min(Math.max(want, minSize), free)
+
+    const s = this.schools[slot]
+    const nearness = THREE.MathUtils.lerp(cls.depth[0], cls.depth[1], Math.random())
+
+    s.active = true
+    s.members = 0
+    s.forceEnd = false
+    s.depth = THREE.MathUtils.lerp(schoolDepth.back + 2.5, schoolDepth.nearest, nearness)
+    s.radius = flock.slotRadius * (0.65 + 0.45 * Math.sqrt(size / 18))
+    s.baseScale = THREE.MathUtils.lerp(fishVisual.scaleMin, fishVisual.scaleMax, nearness)
+    // Nearer schools cross faster, farther ones linger — parallax by depth
+    s.crossSeconds =
+      THREE.MathUtils.lerp(schoolPath.crossSecondsFar, schoolPath.crossSecondsNear, nearness) *
+      (1 + (Math.random() - 0.5) * 2 * schoolPath.speedJitter)
+    // Provisional until the cloud is drawn and its real extent is known
+    s.frontReach = SLOT_X_REACH * s.radius
+    s.rearReach = s.frontReach
+    s.speed = this.visibleSpan(s) / s.crossSeconds
+
+    // Spawn edge: the whole cloud clears the right of the frustum, measured at
+    // the back of the cloud where the frustum is at its widest.
+    const spawnX = this.halfWidthAt(s.depth - s.radius) + s.radius + schoolPath.edgeMargin
+    s.x = spawnX - 2 * spawnX * progress
+
+    s.bandFrac = THREE.MathUtils.lerp(0.15, 0.85, Math.random())
+    s.driftAmp =
+      THREE.MathUtils.lerp(schoolPath.driftAmplitude[0], schoolPath.driftAmplitude[1], Math.random()) *
+      this.viewHalfH *
+      2
+    s.driftFreq =
+      1 / THREE.MathUtils.lerp(schoolPath.driftPeriod[0], schoolPath.driftPeriod[1], Math.random())
+    s.driftPhase = Math.random() * Math.PI * 2
+    // Optional slow dive or rise spread over the whole crossing
+    const climbSpan = (Math.random() - 0.5) * 2 * schoolPath.climb * (this.bandMax - this.bandMin)
+    s.climbRate = climbSpan / s.crossSeconds
+    s.zFreq = THREE.MathUtils.lerp(0.04, 0.09, Math.random())
+    s.zPhase = Math.random() * Math.PI * 2
+
+    s.split = 0
+    s.splitGoal = 0
+    if (Math.random() < schoolPath.splitChance && size >= 8) {
+      s.splitAt =
+        s.crossSeconds *
+        THREE.MathUtils.lerp(schoolPath.splitStart[0], schoolPath.splitStart[1], Math.random())
+      s.mergeAt =
+        s.splitAt + THREE.MathUtils.lerp(schoolPath.splitHold[0], schoolPath.splitHold[1], Math.random())
+      // Mostly depth / a little height: the swim band is too shallow for the
+      // sub-groups to separate vertically without leaving it.
+      s.splitDir
+        .set(
+          (Math.random() - 0.5) * 0.5,
+          (Math.random() - 0.5) * 0.6,
+          (Math.random() < 0.5 ? -1 : 1) * THREE.MathUtils.lerp(0.7, 1, Math.random()),
+        )
+        .normalize()
+    } else {
+      s.splitAt = Infinity
+      s.mergeAt = Infinity
+    }
+
+    s.target.set(s.x, THREE.MathUtils.lerp(this.bandMin + 0.6, this.bandMax - 0.6, s.bandFrac), s.depth)
+
+    let taken = 0
+    let front = 0
+    let rear = 0
+    for (let i = 0; i < limit && taken < size; i++) {
+      if (this.schoolOf[i] !== NO_SCHOOL) continue
+      this.recruit(i, slot, s)
+      front = Math.max(front, -this.slot[i * 3])
+      rear = Math.max(rear, this.slot[i * 3])
+      taken++
+    }
+    s.members = taken
+    if (taken === 0) {
+      // Nothing left in the pool: give the slot straight back
+      s.active = false
+      return false
+    }
+
+    // Pace the crossing against the cloud that actually formed: a handful of
+    // fish never spans the full slot range, and timing it as if they did would
+    // leave the frame empty between schools.
+    s.frontReach = front
+    s.rearReach = rear
+    s.speed = this.visibleSpan(s) / s.crossSeconds
+    s.t = (spawnX - s.x) / s.speed
+    return true
+  }
+
+  /** Place a pooled fish into a school's cloud, off-screen right. */
+  private recruit(i: number, slot: number, s: School): void {
+    this.schoolOf[i] = slot
+    this.subGroup[i] = Math.random() < 0.5 ? 0 : 1
+    this.randomizeSlot(i, s.radius)
+    this.scales[i] = this.resolveScale(i, s)
+
+    const b = this.boids[i]
+    b.position.set(
+      s.target.x + this.slot[i * 3],
+      THREE.MathUtils.clamp(
+        s.target.y + this.slot[i * 3 + 1],
+        this.bandMin + 0.4,
+        this.bandMax - 0.4,
+      ),
+      THREE.MathUtils.clamp(
+        s.target.z + this.slot[i * 3 + 2],
+        schoolDepth.back + 2.5,
+        schoolDepth.front - 2.5,
+      ),
+    )
+    b.velocity.set(-s.speed * flock.cruiseRel * this.speedMul[i], 0, 0)
+    b.acceleration.set(0, 0, 0)
+    this.heading[i * 3] = -1
+    this.heading[i * 3 + 1] = 0
+    this.heading[i * 3 + 2] = 0
+    this.yaw[i] = Math.atan2(-1, 0)
+    this.roll[i] = 0
+    this.fade[i] = 0
+    this.fadeArr[i] = 0
+    this.fadePhase[i] = PHASE_IN
+    this.spawnDelay[i] = Math.random() * fishVisual.loadStagger * 0.6
+    this.writeInstance(i, b)
+
+    if (this.lifecycle) {
+      this.lifecycle('spawn', i, slot, b.position.x, b.position.y, b.position.z, this.halfWidthAt(b.position.z))
+    }
+  }
+
+  /** Return a fish to the pool once it is invisible and past the left edge. */
+  private release(i: number): void {
+    const id = this.schoolOf[i]
+    if (id !== NO_SCHOOL) {
+      const b = this.boids[i]
+      if (this.lifecycle) {
+        this.lifecycle('despawn', i, id, b.position.x, b.position.y, b.position.z, this.halfWidthAt(b.position.z))
+      }
+      const s = this.schools[id]
+      s.members--
+      if (s.members <= 0) {
+        s.active = false
+        s.members = 0
+        s.forceEnd = false
+      }
+    }
+    this.park(i)
+  }
+
+  private park(i: number): void {
+    const b = this.boids[i]
+    this.schoolOf[i] = NO_SCHOOL
+    this.fade[i] = 0
+    this.fadeArr[i] = 0
+    this.fadePhase[i] = PHASE_HOLD
+    this.spawnDelay[i] = 0
+    b.position.set(PARK_X, (this.bandMin + this.bandMax) * 0.5, 0)
+    b.velocity.set(-1, 0, 0)
+    b.acceleration.set(0, 0, 0)
+    this.heading[i * 3] = -1
+    this.heading[i * 3 + 1] = 0
+    this.heading[i * 3 + 2] = 0
+    this.yaw[i] = Math.atan2(-1, 0)
+    this.roll[i] = 0
+    this.writeInstance(i, b)
   }
 
   /**
@@ -616,11 +962,6 @@ export class FishSchool {
    * waiting out its stagger delay (held invisible, no simulation).
    */
   private advanceFade(i: number, dt: number): boolean {
-    if (this.holdForModel) {
-      this.fade[i] = 0
-      this.fadeArr[i] = 0
-      return true
-    }
     if (this.spawnDelay[i] > 0) {
       this.spawnDelay[i] -= dt
       this.fade[i] = 0
@@ -628,27 +969,43 @@ export class FishSchool {
       return true
     }
 
+    const s = this.schools[this.schoolOf[i]]
+    const p = this.boids[i].position
+    const halfW = this.halfWidthAt(p.z)
+    const leaving = p.x < -halfW
+
     switch (this.fadePhase[i]) {
       case PHASE_IN: {
         this.fade[i] += this.fadeInRate[i] * dt
-        if (this.fade[i] >= 1) {
+        if (leaving || s.forceEnd) {
+          this.fadePhase[i] = PHASE_OUT
+        } else if (this.fade[i] >= 1) {
           this.fade[i] = 1
           this.fadePhase[i] = PHASE_HOLD
         }
         break
       }
       case PHASE_HOLD: {
-        if (this.isOutside(i)) this.fadePhase[i] = PHASE_OUT
+        if (leaving || s.forceEnd) this.fadePhase[i] = PHASE_OUT
         break
       }
       case PHASE_RETIRE: {
         this.fade[i] = Math.max(this.fade[i] - this.fadeOutRate[i] * dt, 0)
+        if (this.fade[i] <= 0) {
+          this.release(i)
+          return true
+        }
         break
       }
       default: {
         this.fade[i] -= this.fadeOutRate[i] * dt
         if (this.fade[i] <= 0) {
-          this.respawn(i)
+          this.fade[i] = 0
+          // Only recycled once fully past the left edge — never on-screen
+          if (s.forceEnd || p.x < -halfW - schoolPath.exitMargin) {
+            this.release(i)
+            return true
+          }
         }
         break
       }
@@ -659,68 +1016,10 @@ export class FishSchool {
     return false
   }
 
-  private isOutside(i: number): boolean {
-    const p = this.boids[i].position
-    return (
-      Math.abs(p.x) > this.exitX ||
-      p.y < this.bandMin - 4.5 ||
-      p.y > this.bandMax + 4.5
-    )
-  }
-
-  /** Re-enter from the trailing screen edge or out of the depth haze. */
-  private respawn(i: number): void {
-    const s = this.schools[this.schoolOf[i]]
-    const b = this.boids[i]
-    this.randomizeSlot(i)
-
-    // Entry X always sits outside the frame but inside the recycle envelope,
-    // so a fresh fish never immediately qualifies as "gone" again.
-    const maxEntry = Math.max(this.exitX - 1.5, this.viewHalfW + 0.5)
-    if (Math.random() < 0.6) {
-      b.position.set(
-        -s.dirX * Math.min(this.viewHalfW + 2 + Math.random() * 4, maxEntry),
-        THREE.MathUtils.lerp(this.bandMin + 0.6, this.bandMax - 0.6, Math.random()),
-        THREE.MathUtils.lerp(schoolDepth.back + 2, schoolDepth.front - 2, Math.random()),
-      )
-    } else {
-      // Out of the depth haze, trailing the group
-      b.position.set(
-        THREE.MathUtils.clamp(s.target.x - s.dirX * (1.5 + Math.random() * 6), -maxEntry, maxEntry),
-        THREE.MathUtils.lerp(this.bandMin + 0.6, this.bandMax - 0.6, Math.random()),
-        schoolDepth.back + Math.random() * 1.6,
-      )
-    }
-
-    b.velocity.set(s.dirX * flock.cruiseSpeed * this.speedMul[i], 0, 0)
-    b.acceleration.set(0, 0, 0)
-    this.heading[i * 3] = b.velocity.x
-    this.heading[i * 3 + 1] = 0
-    this.heading[i * 3 + 2] = 0
-    this.yaw[i] = Math.atan2(b.velocity.x, b.velocity.z)
-    this.roll[i] = 0
-    this.fade[i] = 0
-    this.fadeArr[i] = 0
-    this.fadePhase[i] = PHASE_IN
-  }
-
-  private placeInCloud(i: number, s: School): void {
-    const b = this.boids[i]
-    b.position.set(
-      s.target.x + this.slot[i * 3] * 1.4,
-      THREE.MathUtils.clamp(s.target.y + this.slot[i * 3 + 1] * 1.4, this.bandMin + 0.5, this.bandMax - 0.5),
-      THREE.MathUtils.clamp(s.target.z + this.slot[i * 3 + 2] * 1.4, schoolDepth.back + 1, schoolDepth.front - 1),
-    )
-    b.velocity.set(s.dirX * flock.cruiseSpeed * this.speedMul[i], 0, 0)
-    this.heading[i * 3] = b.velocity.x
-    this.heading[i * 3 + 1] = 0
-    this.heading[i * 3 + 2] = 0
-    this.yaw[i] = Math.atan2(b.velocity.x, b.velocity.z)
-  }
-
   /** Tail beat integrated from the current speed — never jumps phase. */
   private advanceSwim(i: number, dt: number, speedScale: number): void {
-    const cruise = flock.cruiseSpeed * speedScale * this.speedMul[i]
+    const s = this.schools[this.schoolOf[i]]
+    const cruise = s.speed * speedScale * flock.cruiseRel * this.speedMul[i]
     const ratio = THREE.MathUtils.clamp(this.boids[i].velocity.length() / Math.max(cruise, 0.001), 0.25, 1.8)
     const hz = fishVisual.tailBeatHz * (0.55 + 0.55 * ratio)
     this.swimPhaseArr[i] = (this.swimPhaseArr[i] + hz * Math.PI * 2 * dt) % (Math.PI * 2)
@@ -729,11 +1028,17 @@ export class FishSchool {
 
   private steerFish(i: number, dt: number, speedScale: number): void {
     const b = this.boids[i]
+    const s = this.schools[this.schoolOf[i]]
+    const travel = s.speed * speedScale
+    const cruise = travel * flock.cruiseRel * this.speedMul[i]
+    // Every desired velocity is expressed around the school's travel, so the
+    // boids forces shape the group without ever braking the migration.
+    this._travel.set(-travel, 0, 0)
     const acc = b.acceleration.set(0, 0, 0)
 
-    this.applyFlocking(i, acc)
-    this.applySchoolTarget(i, acc, speedScale)
-    this.applyBounds(b, acc)
+    this.applyFlocking(i, acc, cruise)
+    this.applySchoolTarget(i, acc, cruise)
+    this.applyBounds(b, acc, cruise)
     this.applyAttractor(b, acc)
 
     // Smooth, slowly varying jitter (no per-frame randomness → no twitching)
@@ -754,12 +1059,13 @@ export class FishSchool {
       this.limitTurnRate(b.velocity, this._newVel, speed, flock.maxTurnRate * speedScale * dt)
     }
 
-    const maxSpeed = flock.maxSpeed * speedScale * this.speedMul[i]
-    const minSpeed = flock.cruiseSpeed * 0.5 * speedScale * this.speedMul[i]
+    const maxSpeed = travel * flock.maxSpeedRel * this.speedMul[i]
+    const minSpeed = travel * flock.minSpeedRel * this.speedMul[i]
     const len = this._newVel.length()
     if (len > maxSpeed) this._newVel.setLength(maxSpeed)
     else if (len < minSpeed) this._newVel.setLength(minSpeed)
     this.limitPitch(i, this._newVel)
+    this.limitTravelYaw(this._newVel)
     b.velocity.copy(this._newVel)
   }
 
@@ -777,7 +1083,7 @@ export class FishSchool {
       hz = this.heading[i * 3 + 2]
       hl = Math.hypot(hx, hz)
       if (hl < 1e-4) {
-        hx = 1
+        hx = -1
         hz = 0
         hl = 1
       }
@@ -787,6 +1093,24 @@ export class FishSchool {
     const clamped = THREE.MathUtils.clamp(pitch, -SWIM_MAX_PITCH, SWIM_MAX_PITCH)
     const cp = (Math.cos(clamped) * speed) / hl
     vel.set(hx * cp, Math.sin(clamped) * speed, hz * cp)
+  }
+
+  /**
+   * Hard guarantee for the migration: the horizontal heading never leaves a
+   * ±maxYaw cone around -X, so no fish ever turns back into the frame.
+   */
+  private limitTravelYaw(vel: THREE.Vector3): void {
+    const hl = Math.hypot(vel.x, vel.z)
+    if (hl < 1e-5) {
+      vel.set(-Math.max(Math.abs(vel.y), 1e-3), vel.y, 0)
+      return
+    }
+    // Angle away from the -X travel axis, positive toward +Z
+    const yaw = Math.atan2(vel.z, -vel.x)
+    const clamped = THREE.MathUtils.clamp(yaw, -schoolPath.maxYaw, schoolPath.maxYaw)
+    if (clamped === yaw) return
+    vel.x = -Math.cos(clamped) * hl
+    vel.z = Math.sin(clamped) * hl
   }
 
   /** Rotate `next` no more than `maxAngle` away from `current`'s direction. */
@@ -850,7 +1174,7 @@ export class FishSchool {
   }
 
   /** Seek the fish's slot in its school (offset by the current split). */
-  private applySchoolTarget(i: number, acc: THREE.Vector3, speedScale: number): void {
+  private applySchoolTarget(i: number, acc: THREE.Vector3, cruise: number): void {
     const s = this.schools[this.schoolOf[i]]
     const sign = this.subGroup[i] === 0 ? -1 : 1
     this._target
@@ -868,14 +1192,15 @@ export class FishSchool {
       schoolDepth.front - 2.5,
     )
 
+    // Travel feed-forward plus an arrive correction: a fish sitting in its slot
+    // simply matches the school's velocity instead of hunting around it.
+    this._desiredVel.copy(this._travel)
     this.desired.subVectors(this._target, this.boids[i].position)
     const d = this.desired.length()
-    if (d < 1e-4) return
-    // Arrive: ease off inside 3 units so fish settle into the cloud, and allow
-    // a faster catch-up when a straggler is far behind the group.
-    const cruise = flock.cruiseSpeed * speedScale * this.speedMul[i]
-    const want = cruise * THREE.MathUtils.clamp(d / 3, 0.25, 1.6)
-    this._desiredVel.copy(this.desired).multiplyScalar(want / d)
+    if (d > 1e-4) {
+      const correction = cruise * 0.8 * THREE.MathUtils.clamp(d / 3, 0, 1)
+      this._desiredVel.addScaledVector(this.desired, correction / d)
+    }
     this.addSteer(acc, this._desiredVel, this.boids[i].velocity, flock.targetWeight)
   }
 
@@ -889,7 +1214,7 @@ export class FishSchool {
     acc.addScaledVector(this.steer, weight)
   }
 
-  private applyFlocking(index: number, acc: THREE.Vector3): void {
+  private applyFlocking(index: number, acc: THREE.Vector3, cruise: number): void {
     const self = this.boids[index]
     const myShoal = this.schoolOf[index]
     const school = this.schools[myShoal]
@@ -906,7 +1231,7 @@ export class FishSchool {
     const sepR2 = flock.separationRadius * flock.separationRadius
 
     for (let j = 0; j < this.activeCount; j++) {
-      if (j === index) continue
+      if (j === index || this.schoolOf[j] === NO_SCHOOL) continue
       const other = this.boids[j]
       const dx = other.position.x - self.position.x
       const dy = other.position.y - self.position.y
@@ -944,8 +1269,8 @@ export class FishSchool {
       const cd = cohesion.length()
       if (cd > 1e-4) {
         this._desiredVel
-          .copy(cohesion)
-          .multiplyScalar((flock.cruiseSpeed * THREE.MathUtils.clamp(cd / 2.5, 0.2, 1)) / cd)
+          .copy(this._travel)
+          .addScaledVector(cohesion, (cruise * 0.45 * THREE.MathUtils.clamp(cd / 2.5, 0.2, 1)) / cd)
         this.addSteer(acc, this._desiredVel, self.velocity, flock.cohesionWeight)
       }
     }
@@ -953,7 +1278,7 @@ export class FishSchool {
     if (sepCount > 0) {
       const sl = separation.length()
       if (sl > 1e-4) {
-        this._desiredVel.copy(separation).multiplyScalar(flock.cruiseSpeed / sl)
+        this._desiredVel.copy(this._travel).addScaledVector(separation, (cruise * 0.7) / sl)
         this.addSteer(acc, this._desiredVel, self.velocity, flock.separationWeight)
       }
     }
@@ -963,7 +1288,7 @@ export class FishSchool {
    * Keep the school inside the mid-view swim band (clear of the reef band at
    * the bottom) and inside the depth slab that sits in front of the reef rows.
    */
-  private applyBounds(b: Boid, acc: THREE.Vector3): void {
+  private applyBounds(b: Boid, acc: THREE.Vector3, cruise: number): void {
     const zBack = schoolDepth.back + 2
     const zFront = schoolDepth.front - 2
     const outY =
@@ -982,16 +1307,17 @@ export class FishSchool {
     if (outY !== 0 || outZ !== 0) {
       // Steer back as a velocity goal, not a raw shove, so the recovery is
       // speed-limited and turn-limited like every other force.
-      const glide = flock.cruiseSpeed * 0.6
+      const glide = cruise * 0.6
       this._desiredVel.copy(b.velocity)
       this._desiredVel.y = THREE.MathUtils.clamp(outY / 2, -1, 1) * glide
       this._desiredVel.z += THREE.MathUtils.clamp(outZ / 2, -1, 1) * glide
       this.addSteer(acc, this._desiredVel, b.velocity, flock.boundsWeight)
     }
 
-    // Hard stop: the reef rows sit behind schoolDepth.back, so no fish may
-    // overshoot past them and break the background read.
+    // Hard stops: the reef rows sit behind schoolDepth.back, and nothing may
+    // wander out of the swim band — only the left edge ever ends a crossing.
     b.position.z = THREE.MathUtils.clamp(b.position.z, schoolDepth.back, schoolDepth.front)
+    b.position.y = THREE.MathUtils.clamp(b.position.y, this.bandMin - 2, this.bandMax + 2)
   }
 
   dispose(): void {
@@ -1001,6 +1327,36 @@ export class FishSchool {
     if (this.pbrMaterial && this.pbrMaterial !== this.material) {
       disposeMaterial(this.pbrMaterial)
     }
+  }
+}
+
+function createIdleSchool(): School {
+  return {
+    active: false,
+    members: 0,
+    target: new THREE.Vector3(),
+    x: 0,
+    bandFrac: 0.5,
+    depth: 0,
+    speed: 1,
+    radius: flock.slotRadius,
+    frontReach: 0,
+    rearReach: 0,
+    baseScale: fishVisual.scaleMin,
+    crossSeconds: schoolPath.crossSecondsFar,
+    t: 0,
+    driftAmp: 0,
+    driftFreq: 0.08,
+    driftPhase: 0,
+    climbRate: 0,
+    zFreq: 0.06,
+    zPhase: 0,
+    splitDir: new THREE.Vector3(0, 0, 1),
+    split: 0,
+    splitGoal: 0,
+    splitAt: Infinity,
+    mergeAt: Infinity,
+    forceEnd: false,
   }
 }
 

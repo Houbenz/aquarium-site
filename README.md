@@ -54,18 +54,24 @@ Edit `src/aquarium/config.ts`:
 | `fishVisual.fadeInSeconds` / `fadeOutSeconds` | Spawn / despawn opacity ramp — fish never pop in or out |
 | `palette.fog` | Fog / distant fade (teal matched to seafloor photo) |
 | `palette.reefTint` / `reefVisual.*` | Background reef rows: depth, apparent size, haze, sway |
-| `schoolDepth.front` / `back` | Depth band the school stays in (reef sits behind `back`) |
+| `schoolDepth.front` / `back` / `nearest` | Depth slab the fish stay in, and how close a school may swim |
 | `schoolBand.low` / `high` | Vertical swim band as a fraction of the view — keeps fish off the reef |
-| `flock.schools` | Number of schools on desktop (mobile uses 2, reduced motion 1) |
+| `schoolSizes.*` | School size classes, the depth each swims at, and how many share the frame |
 | `flock.*` | Boids tuning: alignment / cohesion / separation, speed, turn-rate cap |
-| `schoolPath.*` | How each school's shared leader sweeps the scene, and split / merge timing |
+| `schoolPath.*` | Crossing time, spawn pacing, leader drift, split / merge timing |
 | `camera.mouseParallax` | Mouse parallax strength |
 
-Each school steers toward one slowly drifting leader target, so the group sweeps
-across the scene together, U-turns off-frame, and occasionally splits into two
-sub-groups before merging back. Run `npm run verify:aquarium` to check the
-orientation, reef layout, shader patches, and a headless 150 s swim simulation
-(cohesion, turn rate, swim band, and pop-free respawns).
+Schools migrate right to left. Each one spawns fully outside the right edge of
+the frustum, follows a gently drifting leader across the frame, sometimes splits
+into two sub-groups and re-merges, then is recycled once its last fish is past
+the left edge — nothing ever turns back on screen. Nearer schools are bigger and
+cross faster than far ones, spawns are staggered a few seconds apart so the view
+is never empty, and one school is already partway across on page load.
+
+Run `npm run verify:aquarium` to check the orientation, reef layout, shader
+patches, a headless 150 s swim simulation (cohesion, turn rate, swim band,
+pop-free respawns), and the migration itself (spawn / despawn edges, heading,
+pacing and parallax on 16:9, portrait and ultrawide).
 
 Right-click the desktop for **Reduce fish count**. When windows cover most of the screen, the aquarium automatically lowers quality.
 

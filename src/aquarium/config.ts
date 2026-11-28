@@ -76,6 +76,12 @@ export const aquariumBounds = {
 export const schoolDepth = {
   front: 9,
   back: -9,
+  /**
+   * Nearest a school's leader may be placed. Closer to the camera the frustum
+   * is narrower than the spawn clearance, so a school would spend most of its
+   * life waiting off-screen instead of crossing.
+   */
+  nearest: 3,
 } as const
 
 /**
@@ -83,8 +89,6 @@ export const schoolDepth = {
  * with dt), tuned for cohesive schooling rather than scattered wandering.
  */
 export const flock = {
-  /** Schools on a wide desktop view; mobile uses two, reduced motion one. */
-  schools: 3,
   neighborRadius: 4.4,
   separationRadius: 1.05,
   alignmentWeight: 1.6,
@@ -94,37 +98,89 @@ export const flock = {
   targetWeight: 1.45,
   /** Push back into the swim band / depth slab. */
   boundsWeight: 2.6,
-  /** Radius of the slot cloud each school keeps its fish in. */
+  /** Radius of the slot cloud each school keeps its fish in, before size scaling. */
   slotRadius: 2.5,
-  cruiseSpeed: 2,
-  maxSpeed: 3.3,
+  /** Fish speeds as multiples of their school's travel speed. */
+  cruiseRel: 1.35,
+  minSpeedRel: 0.55,
+  maxSpeedRel: 2.3,
   /** Steering acceleration cap. */
   maxForce: 4.2,
   /** Heading change cap in rad/s — keeps turns graceful. */
   maxTurnRate: 1.5,
   /** Amplitude of the smooth per-fish jitter (units/s²). */
-  wanderStrength: 0.55,
+  wanderStrength: 0.45,
 } as const
 
-/** Motion of the shared school leader each school's fish steer toward. */
+/**
+ * Right-to-left migration. Every school spawns off-screen right, crosses once
+ * and is recycled off-screen left — it never turns back inside the frame.
+ */
 export const schoolPath = {
-  /** Leader cruise along X in units/s. */
-  speed: 1.3,
-  /** Patrol limit as a fraction of the visible half-width. */
-  travelMargin: 1.15,
-  /** X beyond which a fish is recycled, as a fraction of the half-width. */
-  exitMargin: 2.1,
-  /** Leader sway across the swim band / depth slab (0..1 of the half-extent). */
-  yAmplitude: 0.52,
-  zAmplitude: 0.6,
-  /** Seconds a school swims together before considering a split. */
-  mergedHold: [15, 28],
+  /** Seconds to cross the visible width: nearest school → farthest school. */
+  crossSecondsNear: 14,
+  crossSecondsFar: 22,
+  /** Per-school speed jitter (± fraction). */
+  speedJitter: 0.2,
+  /** Clearance past the right edge a school is spawned at. */
+  edgeMargin: 2.2,
+  /** Clearance past the left edge before a faded-out fish is recycled. */
+  exitMargin: 1.2,
+  /**
+   * Seconds a new school is already on screen before the schools ahead of it
+   * have left. Spawns are scheduled backwards from this rather than on a fixed
+   * timer, which staggers them: with a 14-22 s crossing it works out to a new
+   * school every 4-12 s, and the frame never runs empty.
+   */
+  overlap: [6, 14],
+  /** Minimum seconds between two spawns. */
+  spawnRetry: 1.2,
+  /** Leader vertical drift, as a fraction of the viewport height. */
+  driftAmplitude: [0.05, 0.1],
+  /** Seconds per vertical drift cycle — long wavelength. */
+  driftPeriod: [11, 19],
+  /** Slow dive or rise over a whole crossing, as a fraction of the swim band. */
+  climb: 0.3,
+  /** Leader sway through the depth slab (0..1 of the half-extent). */
+  zAmplitude: 0.2,
+  /** Chance a school splits into two sub-groups and re-merges mid-screen. */
+  splitChance: 0.45,
+  /** Fraction of the crossing at which a split starts. */
+  splitStart: [0.25, 0.45],
   /** Seconds a split is held before merging back. */
-  splitHold: [6, 12],
+  splitHold: [5, 9],
   /** Peak separation of the two sub-groups. */
-  splitDistance: 5.6,
-  /** Chance the leader wraps to the far edge instead of turning around. */
-  wrapChance: 0.35,
+  splitDistance: 4.6,
+  /** Largest yaw away from the direction of travel, in radians (±20°). */
+  maxYaw: 0.35,
+  /** How far across the screen the school present on page load already is. */
+  openingProgress: 0.42,
+} as const
+
+/** School size classes and the depth each one swims at (0 = far, 1 = near). */
+export const schoolSizes = {
+  /** [min, max] fish, written for `referenceBudget`; smaller budgets scale down. */
+  classes: [
+    { count: [8, 12], depth: [0, 0.4] },
+    { count: [15, 25], depth: [0.3, 0.75] },
+    { count: [30, 40], depth: [0.6, 1] },
+  ],
+  referenceBudget: 85,
+  /** Never spawn a school smaller than this. */
+  minCount: 4,
+  /**
+   * Schools allowed to share the frame. One more than this may appear briefly
+   * when everything on screen is leaving at once, so the view is never empty.
+   */
+  desktopSchools: 3,
+  mobileSchools: 3,
+  reducedMotionSchools: 2,
+  /**
+   * Extra slots beyond those. A school keeps its slot until its last fish is
+   * recycled off-screen left, so without headroom a group of schools leaving
+   * together would block the next spawn and leave the frame empty.
+   */
+  spareSlots: 2,
 } as const
 
 /** Vertical swim band, as fractions of the visible half-height. */
