@@ -44,7 +44,10 @@ Edit `src/aquarium/config.ts`:
 | `fishCounts.desktop` | Fish on desktop (default `85`) |
 | `fishCounts.mobile` | Fish on narrow / touch devices (default `28`) |
 | `fishCounts.reducedMotion` | Fish when `prefers-reduced-motion` is on (default `12`) |
-| `palette.fish` | Array of hex colors for fish bodies |
+| `palette.fish` | Per-instance tint palette (multiplies the glTF base color) |
+| `fishVisual.scaleMin` / `scaleMax` | Per-instance size range |
+| `fishVisual.tintStrength` | How strong the tint palette is |
+| `fishVisual.roughness` / `metalness` | PBR response under caustics / rays |
 | `palette.waterDeep` / `waterMid` / `waterShallow` | Background water gradient |
 | `flock.*` | Boids tuning |
 | `camera.mouseParallax` | Mouse parallax strength |
@@ -70,6 +73,12 @@ src/aquarium/              # three.js scene (config, fish, environment)
 - Renderer pauses when the tab is hidden
 - Content remains readable without relying on WebGL
 
+## Credits
+
+Small 3D fish model by [RBG_illustrations](https://sketchfab.com/RBG_illustrations) —
+[Lowpoly Fish](https://sketchfab.com/3d-models/lowpoly-fish-846b8fd265ce418787e10dcd98423c0e) —
+licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
 ## License
 
-Portfolio content © Hocine Benzagouta. Fish geometry and shaders are original to this project (procedural; no third-party glTF).
+Portfolio content © Hocine Benzagouta. Aquarium engine, procedural fallback fish, and site code are original to this project. Third-party assets are credited above.

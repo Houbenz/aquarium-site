@@ -229,7 +229,7 @@ function renderWelcome(openApp: OpenAppFn): HTMLElement {
 function renderAbout(): HTMLElement {
   const root = el('div', 'doc-app')
   const pre = el('pre', 'doc-body')
-  pre.textContent = `About.txt — ${person.name}\n${'─'.repeat(40)}\n\n${person.about}\n\n— ${person.title}\n  ${person.location}`
+  pre.textContent = `About.txt — ${person.name}\n${'─'.repeat(40)}\n\n${person.about}\n\n— ${person.title}\n  ${person.location}\n\nCredits\n${'─'.repeat(40)}\nSmall 3D fish model by RBG_illustrations (CC BY 4.0)\nhttps://sketchfab.com/3d-models/lowpoly-fish-846b8fd265ce418787e10dcd98423c0e`
   root.append(pre)
   return root
 }
@@ -451,6 +451,30 @@ function renderCv(): HTMLElement {
     block.append(el('p', undefined, `${e.degree} (${e.dates})`))
     pre.append(block)
   }
+  pre.append(el('h2', undefined, 'Credits'))
+  const credit = el('p')
+  credit.append(document.createTextNode('Small 3D fish model by '))
+  const author = el('a')
+  author.href = 'https://sketchfab.com/RBG_illustrations'
+  author.target = '_blank'
+  author.rel = 'noopener noreferrer'
+  author.textContent = 'RBG_illustrations'
+  credit.append(author)
+  credit.append(document.createTextNode(' — '))
+  const model = el('a')
+  model.href = 'https://sketchfab.com/3d-models/lowpoly-fish-846b8fd265ce418787e10dcd98423c0e'
+  model.target = '_blank'
+  model.rel = 'noopener noreferrer'
+  model.textContent = 'Lowpoly Fish'
+  credit.append(model)
+  credit.append(document.createTextNode(' — '))
+  const license = el('a')
+  license.href = 'https://creativecommons.org/licenses/by/4.0/'
+  license.target = '_blank'
+  license.rel = 'noopener noreferrer'
+  license.textContent = 'CC BY 4.0'
+  credit.append(license)
+  pre.append(credit)
   root.append(pre)
   return root
 }

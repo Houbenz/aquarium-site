@@ -8,6 +8,7 @@ export const palette = {
   ray: 0x7ec8e3,
   caustic: 0xa8e6ff,
   particle: 0xb8e0f0,
+  /** Per-instance tint multiply for the glTF school (and procedural fallback). */
   fish: [
     0xd4a574, // warm sand
     0xe8c4a0, // pale gold
@@ -24,6 +25,22 @@ export const fishCounts = {
   reducedMotion: 12,
   /** Used when windows cover most of the desktop */
   covered: 30,
+} as const
+
+/** Visual tuning for the instanced glTF fish (and procedural stand-in). */
+export const fishVisual = {
+  modelUrl: '/models/fish/scene.gltf',
+  /** Nose-to-tail length in world units before per-instance scale. */
+  targetLength: 1.15,
+  scaleMin: 0.85,
+  scaleMax: 1.35,
+  /** How strongly palette.fish multiplies the base texture (0 = texture only). */
+  tintStrength: 0.42,
+  roughness: 0.48,
+  metalness: 0.04,
+  speedMin: 0.82,
+  speedMax: 1.22,
+  swimAmplitude: 0.14,
 } as const
 
 export const aquariumBounds = {

@@ -1,8 +1,9 @@
 import * as THREE from 'three'
-import { aquariumBounds, fishCounts, flock, palette } from './config'
+import { aquariumBounds, fishCounts, fishVisual, flock, palette } from './config'
 import { createFishGeometry } from './fishGeometry'
+import { loadFishModel } from './fishModel'
 
-const fishVertexShader = /* glsl */ `
+const proceduralVertexShader = /* glsl */ `
   attribute float aPhase;
   attribute vec3 instanceColorAttr;
   varying vec3 vColor;
@@ -19,7 +20,6 @@ const fishVertexShader = /* glsl */ `
       * aPhase * aPhase * uSwimAmp;
     vec3 transformed = position;
     transformed.z += wave * 0.55;
-    // Slight vertical undulation on tail
     transformed.y += sin(uTime * 3.1 + aPhase * 4.0) * aPhase * 0.08 * uSwimAmp;
 
     vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(transformed, 1.0);
@@ -28,7 +28,7 @@ const fishVertexShader = /* glsl */ `
   }
 `
 
-const fishFragmentShader = /* glsl */ `
+const proceduralFragmentShader = /* glsl */ `
   varying vec3 vColor;
   varying vec3 vNormal;
   varying float vDepth;
@@ -51,12 +51,23 @@ type Boid = {
   acceleration: THREE.Vector3
 }
 
+type SwimUniforms = {
+  uTime: { value: number }
+  uSwimAmp: { value: number }
+}
+
 export class FishSchool {
   readonly mesh: THREE.InstancedMesh
   private readonly boids: Boid[]
   private readonly scales: number[]
+  /** 0..1 factors so procedural → glTF swap keeps relative size variety. */
+  private readonly scaleFactors: number[]
+  private readonly speedMul: number[]
+  private readonly swimPhase: Float32Array
+  private readonly swimSpeed: Float32Array
   private readonly dummy = new THREE.Object3D()
-  private readonly material: THREE.ShaderMaterial
+  private material: THREE.Material
+  private swimUniforms: SwimUniforms | null = null
   private readonly colorAttr: THREE.InstancedBufferAttribute
   private readonly tmp = new THREE.Vector3()
   private readonly desired = new THREE.Vector3()
@@ -68,14 +79,17 @@ export class FishSchool {
   private attractor: THREE.Vector3 | null = null
   private attractRadius = 0
   private attractRepel = false
+  private disposed = false
+  private pbrMaterial: THREE.MeshStandardMaterial | null = null
 
   constructor(count: number, reducedMotion: boolean) {
     this.reducedMotion = reducedMotion
     this.activeCount = count
+
     const geometry = createFishGeometry()
-    this.material = new THREE.ShaderMaterial({
-      vertexShader: fishVertexShader,
-      fragmentShader: fishFragmentShader,
+    const proceduralMat = new THREE.ShaderMaterial({
+      vertexShader: proceduralVertexShader,
+      fragmentShader: proceduralFragmentShader,
       uniforms: {
         uTime: { value: 0 },
         uSwimAmp: { value: reducedMotion ? 0.15 : 1 },
@@ -85,6 +99,11 @@ export class FishSchool {
       },
       vertexColors: true,
     })
+    this.material = proceduralMat
+    this.swimUniforms = {
+      uTime: proceduralMat.uniforms.uTime,
+      uSwimAmp: proceduralMat.uniforms.uSwimAmp,
+    }
 
     this.mesh = new THREE.InstancedMesh(geometry, this.material, count)
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
@@ -94,6 +113,12 @@ export class FishSchool {
     const colors = new Float32Array(count * 3)
     this.boids = []
     this.scales = []
+    this.scaleFactors = []
+    this.speedMul = []
+    this.swimPhase = new Float32Array(count)
+    this.swimSpeed = new Float32Array(count)
+    /** Procedural body is ~3.7 units long; scale down until the unit-length glTF loads. */
+    const proceduralScaleMul = 0.32
 
     for (let i = 0; i < count; i++) {
       const pos = new THREE.Vector3(
@@ -101,11 +126,17 @@ export class FishSchool {
         (Math.random() - 0.5) * aquariumBounds.y,
         (Math.random() - 0.5) * aquariumBounds.z * 1.4,
       )
+      const speed = THREE.MathUtils.lerp(fishVisual.speedMin, fishVisual.speedMax, Math.random())
+      this.speedMul.push(speed)
+      this.swimPhase[i] = Math.random()
+      this.swimSpeed[i] = speed
+
       const vel = new THREE.Vector3(
         (Math.random() - 0.5) * 0.6,
         (Math.random() - 0.5) * 0.2,
         (Math.random() - 0.5) * 0.6,
       )
+      vel.multiplyScalar(speed)
       this.boids.push({
         position: pos,
         velocity: vel,
@@ -115,14 +146,18 @@ export class FishSchool {
       const hex = palette.fish[i % palette.fish.length]
       const c = new THREE.Color(hex)
       c.offsetHSL((Math.random() - 0.5) * 0.04, (Math.random() - 0.5) * 0.08, (Math.random() - 0.5) * 0.06)
+      // Soften toward white so texture/procedural base still reads
+      c.lerp(new THREE.Color(0xffffff), 1 - fishVisual.tintStrength)
       colors[i * 3] = c.r
       colors[i * 3 + 1] = c.g
       colors[i * 3 + 2] = c.b
 
-      const scale = 0.28 + Math.random() * 0.22
-      this.scales.push(scale)
+      const factor = Math.random()
+      this.scaleFactors.push(factor)
+      const scale = THREE.MathUtils.lerp(fishVisual.scaleMin, fishVisual.scaleMax, factor)
+      this.scales.push(scale * proceduralScaleMul)
       this.dummy.position.copy(pos)
-      this.dummy.scale.setScalar(scale)
+      this.dummy.scale.setScalar(this.scales[i])
       this.dummy.lookAt(pos.clone().add(vel))
       this.dummy.updateMatrix()
       this.mesh.setMatrixAt(i, this.dummy.matrix)
@@ -131,6 +166,121 @@ export class FishSchool {
     this.colorAttr = new THREE.InstancedBufferAttribute(colors, 3)
     this.mesh.geometry.setAttribute('instanceColorAttr', this.colorAttr)
     this.mesh.instanceMatrix.needsUpdate = true
+
+    void this.tryUpgradeToGltf()
+  }
+
+  private async tryUpgradeToGltf(): Promise<void> {
+    try {
+      const prepared = await loadFishModel()
+      if (this.disposed) {
+        prepared.geometry.dispose()
+        prepared.material.dispose()
+        return
+      }
+      this.applyGltfModel(prepared.geometry, prepared.material)
+    } catch (err) {
+      console.warn('Fish glTF failed to load; keeping procedural fish.', err)
+    }
+  }
+
+  private applyGltfModel(
+    geometry: THREE.BufferGeometry,
+    material: THREE.MeshStandardMaterial,
+  ): void {
+    const oldGeo = this.mesh.geometry
+    const oldMat = this.material
+
+    const count = this.boids.length
+    geometry.setAttribute(
+      'aSwimPhase',
+      new THREE.InstancedBufferAttribute(this.swimPhase, 1),
+    )
+    geometry.setAttribute(
+      'aSwimSpeed',
+      new THREE.InstancedBufferAttribute(this.swimSpeed, 1),
+    )
+
+    const uniforms: SwimUniforms = {
+      uTime: { value: 0 },
+      uSwimAmp: {
+        value: this.reducedMotion ? 0.12 : fishVisual.swimAmplitude,
+      },
+    }
+
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = uniforms.uTime
+      shader.uniforms.uSwimAmp = uniforms.uSwimAmp
+
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          /* glsl */ `#include <common>
+attribute float aSwimPhase;
+attribute float aSwimSpeed;
+attribute float aPhase;
+uniform float uTime;
+uniform float uSwimAmp;
+`,
+        )
+        .replace(
+          '#include <begin_vertex>',
+          /* glsl */ `#include <begin_vertex>
+{
+  float phase = aPhase;
+  float freq = 3.6 + aSwimSpeed * 2.4;
+  float wave = sin(uTime * freq + aSwimPhase * 6.2831853 + transformed.x * 1.1)
+    * phase * phase * uSwimAmp;
+  // Lateral body wave (model +X = head → tail toward −X)
+  transformed.z += wave;
+  transformed.y += sin(uTime * (freq * 0.72) + aSwimPhase * 4.0) * phase * uSwimAmp * 0.22;
+}
+`,
+        )
+        .replace(
+          '#include <begin_normal>',
+          /* glsl */ `#include <begin_normal>
+{
+  // Approximate normal tilt from the lateral wave so lighting stays lively
+  float phase = aPhase;
+  float freq = 3.6 + aSwimSpeed * 2.4;
+  float dWave = cos(uTime * freq + aSwimPhase * 6.2831853 + position.x * 1.1)
+    * phase * phase * uSwimAmp * 1.1;
+  objectNormal.z += dWave * 0.35;
+  objectNormal = normalize(objectNormal);
+}
+`,
+        )
+    }
+    material.customProgramCacheKey = () => 'gltfFishSwim_v1'
+    material.needsUpdate = true
+
+    this.mesh.geometry = geometry
+    this.mesh.material = material
+    this.material = material
+    this.pbrMaterial = material
+    this.swimUniforms = uniforms
+
+    // glTF is already targetLength units long — drop the procedural scale mul
+    for (let i = 0; i < count; i++) {
+      this.scales[i] = THREE.MathUtils.lerp(
+        fishVisual.scaleMin,
+        fishVisual.scaleMax,
+        this.scaleFactors[i],
+      )
+      const c = new THREE.Color(
+        this.colorAttr.getX(i),
+        this.colorAttr.getY(i),
+        this.colorAttr.getZ(i),
+      )
+      this.mesh.setColorAt(i, c)
+      this.writeInstance(i, this.boids[i])
+    }
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true
+    this.mesh.instanceMatrix.needsUpdate = true
+
+    oldGeo.dispose()
+    oldMat.dispose()
   }
 
   setActiveCount(count: number): void {
@@ -149,14 +299,15 @@ export class FishSchool {
   }
 
   update(dt: number, time: number, depthBias: number): void {
-    this.material.uniforms.uTime.value = time
+    if (this.swimUniforms) {
+      this.swimUniforms.uTime.value = time
+    }
     const n = this.activeCount
     const speedScale = this.reducedMotion ? 0.25 : 1
     this.strideOffset = (this.strideOffset + 1) % this.updateStride
 
     for (let i = 0; i < n; i++) {
       if (this.updateStride > 1 && i % this.updateStride !== this.strideOffset) {
-        // Still advance position lightly for skipped boids
         const bSkip = this.boids[i]
         bSkip.position.addScaledVector(bSkip.velocity, dt * 0.5)
         this.writeInstance(i, bSkip)
@@ -173,8 +324,9 @@ export class FishSchool {
       b.acceleration.z += (Math.random() - 0.5) * flock.wanderStrength
 
       b.velocity.addScaledVector(b.acceleration, 1)
-      if (b.velocity.length() > flock.maxSpeed * speedScale) {
-        b.velocity.setLength(flock.maxSpeed * speedScale)
+      const maxSpeed = flock.maxSpeed * speedScale * this.speedMul[i]
+      if (b.velocity.length() > maxSpeed) {
+        b.velocity.setLength(maxSpeed)
       }
       b.position.addScaledVector(b.velocity, dt)
       this.writeInstance(i, b)
@@ -201,7 +353,6 @@ export class FishSchool {
     if (this.attractRepel) {
       b.acceleration.addScaledVector(this.desired, -strength * 1.6)
     } else {
-      // Mild parting: push sideways + slight away
       b.acceleration.addScaledVector(this.desired, -strength * 0.55)
     }
   }
@@ -264,9 +415,25 @@ export class FishSchool {
   }
 
   dispose(): void {
+    this.disposed = true
     this.mesh.geometry.dispose()
-    this.material.dispose()
+    disposeMaterial(this.material)
+    if (this.pbrMaterial && this.pbrMaterial !== this.material) {
+      disposeMaterial(this.pbrMaterial)
+    }
   }
+}
+
+function disposeMaterial(mat: THREE.Material): void {
+  if (mat instanceof THREE.MeshStandardMaterial) {
+    const textures = new Set(
+      [mat.map, mat.normalMap, mat.roughnessMap, mat.metalnessMap, mat.aoMap].filter(
+        (t): t is THREE.Texture => t != null,
+      ),
+    )
+    for (const t of textures) t.dispose()
+  }
+  mat.dispose()
 }
 
 export function resolveFishCount(isMobile: boolean, reducedMotion: boolean): number {
