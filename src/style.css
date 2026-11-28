@@ -451,14 +451,49 @@ button {
 .window-titlebar {
   flex: 0 0 38px;
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: auto auto 1fr auto;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.45rem;
   padding: 0 0.65rem;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), transparent);
   border-bottom: 1px solid rgba(160, 220, 235, 0.1);
   cursor: grab;
   user-select: none;
+}
+
+.window-nav-back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.window-nav-back[hidden] {
+  display: none;
+}
+
+.window-nav-back:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(160, 220, 235, 0.16);
+  color: var(--ink);
+}
+
+.window-nav-back:focus-visible {
+  outline-offset: 1px;
+}
+
+.window-nav-back svg {
+  width: 14px;
+  height: 14px;
+  display: block;
 }
 
 .window-titlebar:active {
@@ -533,7 +568,8 @@ button {
 .window-body {
   flex: 1;
   min-height: 0;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   overscroll-behavior: contain;
   padding: 0;
   outline: none;
@@ -542,6 +578,53 @@ button {
 .app-content {
   padding: 1.15rem 1.25rem 1.5rem;
   color: var(--ink);
+  min-height: 0;
+}
+
+/* Frosted glass scrollbars — thin, subtle, still usable */
+.window-body,
+.sheet-body,
+.palette-list {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(160, 220, 235, 0.35) rgba(0, 16, 28, 0.25);
+}
+
+.window-body::-webkit-scrollbar,
+.sheet-body::-webkit-scrollbar,
+.palette-list::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.window-body::-webkit-scrollbar-track,
+.sheet-body::-webkit-scrollbar-track,
+.palette-list::-webkit-scrollbar-track {
+  background: rgba(0, 16, 28, 0.28);
+  border-radius: 8px;
+  margin: 4px 0;
+}
+
+.window-body::-webkit-scrollbar-thumb,
+.sheet-body::-webkit-scrollbar-thumb,
+.palette-list::-webkit-scrollbar-thumb {
+  background: linear-gradient(
+    180deg,
+    rgba(180, 230, 245, 0.38),
+    rgba(110, 184, 168, 0.32)
+  );
+  border: 1px solid rgba(160, 220, 235, 0.18);
+  border-radius: 8px;
+  background-clip: padding-box;
+}
+
+.window-body::-webkit-scrollbar-thumb:hover,
+.sheet-body::-webkit-scrollbar-thumb:hover,
+.palette-list::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(
+    180deg,
+    rgba(190, 236, 250, 0.55),
+    rgba(110, 184, 168, 0.48)
+  );
 }
 
 .app-content :is(h1, h2, h3) {
@@ -1122,7 +1205,9 @@ button {
 
 .sheet-body {
   flex: 1;
-  overflow: auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
 }

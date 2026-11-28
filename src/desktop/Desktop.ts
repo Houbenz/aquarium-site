@@ -2,7 +2,6 @@ import { Aquarium } from '../aquarium/Aquarium'
 import { fishCounts } from '../aquarium/config'
 import {
   career as careerRoles,
-  findProject,
   projects as projectList,
   skillGroups as skillGroupList,
 } from '../content/portfolio'
@@ -10,11 +9,14 @@ import { MENU_BAR_HEIGHT, WindowManager } from '../wm/WindowManager'
 import type { AppId, DesktopBounds, WindowState } from '../wm/types'
 import {
   apps,
+  canNavigateInPlace,
   desktopIconOrder,
   documentTitleFor,
+  isFolderFamily,
   renderAppContent,
   resolveRoute,
   routeFor,
+  titleFor,
 } from './apps'
 import { icons } from './icons'
 
@@ -22,6 +24,16 @@ const MOBILE_MQ = '(max-width: 767px)'
 const REDUCED_MQ = '(prefers-reduced-motion: reduce)'
 
 type IconPos = { x: number; y: number }
+
+type NavEntry = {
+  appId: AppId
+  title: string
+  route: string
+  meta?: Record<string, string>
+}
+
+const NAV_BACK_SVG =
+  '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M9.8 3.2a.75.75 0 0 1 0 1.06L6.06 8l3.74 3.74a.75.75 0 1 1-1.06 1.06l-4.27-4.27a.75.75 0 0 1 0-1.06l4.27-4.27a.75.75 0 0 1 1.06 0Z"/></svg>'
 
 export class Desktop {
   private readonly root: HTMLElement
@@ -42,6 +54,10 @@ export class Desktop {
   private reducedMotion = false
   private iconPositions = new Map<string, IconPos>()
   private windowEls = new Map<string, HTMLElement>()
+  /** Per-window folder navigation stacks (previous locations). */
+  private navHistory = new Map<string, NavEntry[]>()
+  private sheetNavHistory: NavEntry[] = []
+  private sheetCurrent: NavEntry | null = null
   private suppressRoute = false
   private qualityLow = false
 
@@ -316,17 +332,45 @@ export class Desktop {
   }
 
   openApp(appId: AppId, meta?: Record<string, string>, historyMode: 'push' | 'replace' = 'push'): void {
-    const def = apps[appId]
-    let title = def.title
-    if (appId === 'project' && meta?.slug) {
-      const p = findProject(meta.slug)
-      if (p) title = p.name
-    }
+    const title = titleFor(appId, meta)
     const route = routeFor(appId, meta)
+    const def = apps[appId]
 
     if (this.isMobile) {
       this.openSheet(appId, title, route, meta, historyMode)
       return
+    }
+
+    if (isFolderFamily(appId)) {
+      const existing = this.wm.findFolderExplorer()
+      if (existing) {
+        const same =
+          existing.appId === appId &&
+          existing.route === route &&
+          (appId !== 'project' || existing.meta?.slug === meta?.slug)
+        if (same) {
+          this.wm.focus(existing.id)
+          if (existing.minimized) this.wm.restore(existing.id, this.bounds())
+        } else if (appId === 'projects') {
+          // Desktop / menu open of the folder resets to root
+          this.navHistory.delete(existing.id)
+          this.wm.navigate(existing.id, { appId, title, route, meta })
+          this.mountWindowContent(existing.id, appId, meta)
+          this.syncWindowNavBack(existing.id)
+        } else {
+          // Open a project into the existing explorer (keeps back stack)
+          this.navigateInWindow(existing.id, appId, meta, historyMode, true)
+          this.updateAquariumQuality()
+          return
+        }
+        if (appId !== 'shortcuts') {
+          this.setUrl(route, historyMode)
+          document.title = documentTitleFor(appId, meta)
+        }
+        this.focusWindowContent(existing.id)
+        this.updateAquariumQuality()
+        return
+      }
     }
 
     const win = this.wm.open({
@@ -350,7 +394,120 @@ export class Desktop {
     this.updateAquariumQuality()
   }
 
+  /** Open from inside a window: folder children replace the view; others open normally. */
+  private openFromWindow(windowId: string, appId: AppId, meta?: Record<string, string>): void {
+    const win = this.wm.getWindows().find((w) => w.id === windowId)
+    if (win && canNavigateInPlace(win.appId, appId)) {
+      this.navigateInWindow(windowId, appId, meta, 'push', true)
+      return
+    }
+    this.openApp(appId, meta, 'push')
+  }
+
+  private navigateInWindow(
+    windowId: string,
+    appId: AppId,
+    meta: Record<string, string> | undefined,
+    historyMode: 'push' | 'replace',
+    recordHistory: boolean,
+  ): void {
+    const win = this.wm.getWindows().find((w) => w.id === windowId)
+    if (!win) return
+
+    if (recordHistory) {
+      const stack = this.navHistory.get(windowId) ?? []
+      stack.push({
+        appId: win.appId,
+        title: win.title,
+        route: win.route,
+        meta: win.meta ? { ...win.meta } : undefined,
+      })
+      this.navHistory.set(windowId, stack)
+    }
+
+    const title = titleFor(appId, meta)
+    const route = routeFor(appId, meta)
+    this.wm.navigate(windowId, { appId, title, route, meta })
+    this.mountWindowContent(windowId, appId, meta)
+    this.syncWindowNavBack(windowId)
+
+    if (appId !== 'shortcuts') {
+      this.setUrl(route, historyMode)
+      document.title = documentTitleFor(appId, meta)
+    }
+    this.focusWindowContent(windowId)
+  }
+
+  private navigateWindowBack(windowId: string, historyMode: 'push' | 'replace' | 'none' = 'push'): void {
+    const stack = this.navHistory.get(windowId)
+    if (!stack?.length) return
+    const prev = stack.pop()!
+    if (!stack.length) this.navHistory.delete(windowId)
+    else this.navHistory.set(windowId, stack)
+
+    this.wm.navigate(windowId, {
+      appId: prev.appId,
+      title: prev.title,
+      route: prev.route,
+      meta: prev.meta,
+    })
+    this.mountWindowContent(windowId, prev.appId, prev.meta)
+    this.syncWindowNavBack(windowId)
+
+    if (historyMode !== 'none' && prev.appId !== 'shortcuts') {
+      this.setUrl(prev.route, historyMode)
+      document.title = documentTitleFor(prev.appId, prev.meta)
+    }
+    this.focusWindowContent(windowId)
+  }
+
+  private canGoBack(windowId: string): boolean {
+    return (this.navHistory.get(windowId)?.length ?? 0) > 0
+  }
+
+  private mountWindowContent(windowId: string, appId: AppId, meta?: Record<string, string>): void {
+    const el = this.windowEls.get(windowId)
+    if (!el) return
+    const body = el.querySelector<HTMLElement>('.window-body')
+    if (!body) return
+    renderAppContent(appId, body, (id, m) => this.openFromWindow(windowId, id, m), meta)
+    const icon = el.querySelector('.window-title-icon')
+    if (icon) icon.innerHTML = apps[appId].icon
+  }
+
+  private syncWindowNavBack(windowId: string): void {
+    const el = this.windowEls.get(windowId)
+    const btn = el?.querySelector<HTMLButtonElement>('.window-nav-back')
+    if (!btn) return
+    btn.hidden = !this.canGoBack(windowId)
+  }
+
   private openSheet(
+    appId: AppId,
+    title: string,
+    route: string,
+    meta: Record<string, string> | undefined,
+    historyMode: 'push' | 'replace',
+  ): void {
+    const sheetOpen = !this.sheetLayer.hidden && this.sheetCurrent
+
+    // In-place folder navigation inside an already-open sheet
+    if (sheetOpen && this.sheetCurrent && canNavigateInPlace(this.sheetCurrent.appId, appId)) {
+      const same =
+        this.sheetCurrent.appId === appId &&
+        (appId !== 'project' || this.sheetCurrent.meta?.slug === meta?.slug)
+      if (!same) {
+        this.sheetNavHistory.push({ ...this.sheetCurrent, meta: this.sheetCurrent.meta ? { ...this.sheetCurrent.meta } : undefined })
+        this.renderSheetContent(appId, title, route, meta, historyMode)
+      }
+      return
+    }
+
+    this.sheetNavHistory = []
+    this.renderSheetContent(appId, title, route, meta, historyMode)
+  }
+
+  private renderSheetContent(
     appId: AppId,
     title: string,
     route: string,
@@ -359,6 +516,8 @@ export class Desktop {
   ): void {
     this.sheetLayer.hidden = false
     this.sheetLayer.replaceChildren()
+    this.sheetCurrent = { appId, title, route, meta: meta ? { ...meta } : undefined }
+
     const sheet = document.createElement('div')
     sheet.className = 'sheet' + (this.reducedMotion ? '' : ' sheet-enter')
     sheet.setAttribute('role', 'dialog')
@@ -370,8 +529,13 @@ export class Desktop {
     const back = document.createElement('button')
     back.type = 'button'
     back.className = 'sheet-back'
-    back.textContent = 'Close'
-    back.addEventListener('click', () => this.closeSheet())
+    const hasNav = this.sheetNavHistory.length > 0
+    back.textContent = hasNav ? 'Back' : 'Close'
+    back.setAttribute('aria-label', hasNav ? 'Back' : 'Close')
+    back.addEventListener('click', () => {
+      if (this.sheetNavHistory.length > 0) history.back()
+      else this.closeSheet()
+    })
     const h = document.createElement('h1')
     h.className = 'sheet-title'
     h.textContent = title
@@ -388,9 +552,20 @@ export class Desktop {
     back.focus()
   }
 
+  private navigateSheetBack(historyMode: 'push' | 'replace' | 'none' = 'push'): void {
+    const prev = this.sheetNavHistory.pop()
+    if (!prev) {
+      this.closeSheet()
+      return
+    }
+    this.renderSheetContent(prev.appId, prev.title, prev.route, prev.meta, historyMode === 'none' ? 'replace' : historyMode)
+  }
+
   private closeSheet(): void {
     this.sheetLayer.hidden = true
     this.sheetLayer.replaceChildren()
+    this.sheetNavHistory = []
+    this.sheetCurrent = null
     this.setUrl('/', 'replace')
     document.title = documentTitleFor('welcome')
   }
@@ -433,6 +608,7 @@ export class Desktop {
       if (!ids.has(id)) {
         el.remove()
         this.windowEls.delete(id)
+        this.navHistory.delete(id)
       }
     }
 
@@ -468,6 +644,7 @@ export class Desktop {
         <button type="button" class="tl minimize" aria-label="Minimize" title="Minimize"></button>
         <button type="button" class="tl maximize" aria-label="Maximize" title="Maximize"></button>
       </div>
+      <button type="button" class="window-nav-back" aria-label="Back" title="Back" hidden>${NAV_BACK_SVG}</button>
       <div class="window-title"><span class="window-title-icon">${apps[win.appId].icon}</span><span class="window-title-text"></span></div>
       <div class="window-titlebar-spacer"></div>
     `
@@ -475,7 +652,7 @@ export class Desktop {
     const body = document.createElement('div')
     body.className = 'window-body'
     body.tabIndex = 0
-    renderAppContent(win.appId, body, (id, m) => this.openApp(id, m, 'push'), win.meta)
+    renderAppContent(win.appId, body, (id, m) => this.openFromWindow(win.id, id, m), win.meta)
 
     el.append(titleBar, body)
 
@@ -502,21 +679,29 @@ export class Desktop {
       e.stopPropagation()
       this.wm.toggleMaximize(win.id, this.bounds())
     })
+    titleBar.querySelector('.window-nav-back')!.addEventListener('click', (e) => {
+      e.stopPropagation()
+      if (!this.canGoBack(win.id)) return
+      // Prefer browser back so the URL stack stays aligned with folder history
+      history.back()
+    })
 
     titleBar.addEventListener('dblclick', (e) => {
-      if ((e.target as HTMLElement).closest('.traffic-lights')) return
+      if ((e.target as HTMLElement).closest('.traffic-lights, .window-nav-back')) return
       this.wm.toggleMaximize(win.id, this.bounds())
     })
 
     el.addEventListener('pointerdown', () => {
       this.wm.focus(win.id)
-      if (win.appId !== 'shortcuts') {
-        this.setUrl(win.route, 'replace')
-        document.title = documentTitleFor(win.appId, win.meta)
+      const current = this.wm.getWindows().find((w) => w.id === win.id)
+      if (current && current.appId !== 'shortcuts') {
+        this.setUrl(current.route, 'replace')
+        document.title = documentTitleFor(current.appId, current.meta)
       }
     })
 
     this.bindDrag(el, titleBar, win.id)
+    this.syncWindowNavBack(win.id)
     return el
   }
 
@@ -532,7 +717,10 @@ export class Desktop {
     el.classList.toggle('snapped', !!win.snap)
     const titleText = el.querySelector('.window-title-text')
     if (titleText) titleText.textContent = win.title
+    const icon = el.querySelector('.window-title-icon')
+    if (icon) icon.innerHTML = apps[win.appId].icon
     el.setAttribute('aria-label', win.title)
+    this.syncWindowNavBack(win.id)
   }
 
   private bindDrag(el: HTMLElement, titleBar: HTMLElement, id: string): void {
@@ -543,7 +731,7 @@ export class Desktop {
 
     titleBar.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return
-      if ((e.target as HTMLElement).closest('.traffic-lights')) return
+      if ((e.target as HTMLElement).closest('.traffic-lights, .window-nav-back')) return
       const win = this.wm.getWindows().find((w) => w.id === id)
       if (!win) return
       this.wm.focus(id)
@@ -647,6 +835,7 @@ export class Desktop {
   private closeWindow(id: string): void {
     const win = this.wm.getWindows().find((w) => w.id === id)
     this.wm.close(id)
+    this.navHistory.delete(id)
     if (win) {
       const focused = this.wm.getFocused()
       if (focused) {
@@ -724,13 +913,55 @@ export class Desktop {
       this.suppressRoute = true
       const resolved = resolveRoute(location.pathname)
       if (this.isMobile) {
-        if (!resolved || resolved.appId === 'welcome') this.closeSheet()
-        else this.openApp(resolved.appId, resolved.meta, 'replace')
+        if (!resolved || resolved.appId === 'welcome') {
+          this.closeSheet()
+        } else if (
+          this.sheetCurrent &&
+          isFolderFamily(this.sheetCurrent.appId) &&
+          isFolderFamily(resolved.appId)
+        ) {
+          // Sync sheet to browser history without pushing another entry
+          const stack = this.sheetNavHistory
+          const idx = stack.findIndex(
+            (e) =>
+              e.appId === resolved.appId &&
+              e.route === routeFor(resolved.appId, resolved.meta) &&
+              (resolved.appId !== 'project' || e.meta?.slug === resolved.meta?.slug),
+          )
+          if (idx >= 0) {
+            const prev = stack[idx]
+            this.sheetNavHistory = stack.slice(0, idx)
+            this.renderSheetContent(prev.appId, prev.title, prev.route, prev.meta, 'replace')
+          } else if (this.sheetNavHistory.length > 0 && canNavigateInPlace(this.sheetCurrent.appId, resolved.appId)) {
+            this.navigateSheetBack('none')
+            // If still not matching after one step, force content
+            if (
+              this.sheetCurrent &&
+              (this.sheetCurrent.appId !== resolved.appId ||
+                this.sheetCurrent.meta?.slug !== resolved.meta?.slug)
+            ) {
+              this.sheetNavHistory = []
+              this.renderSheetContent(
+                resolved.appId,
+                titleFor(resolved.appId, resolved.meta),
+                routeFor(resolved.appId, resolved.meta),
+                resolved.meta,
+                'replace',
+              )
+            }
+          } else {
+            this.openApp(resolved.appId, resolved.meta, 'replace')
+          }
+        } else {
+          this.openApp(resolved.appId, resolved.meta, 'replace')
+        }
       } else if (!resolved || resolved.appId === 'welcome') {
         // keep desktop; focus welcome or open it
         const w = this.wm.findByApp('welcome')
         if (w) this.wm.focus(w.id)
         else this.openApp('welcome', undefined, 'replace')
+      } else if (isFolderFamily(resolved.appId)) {
+        this.syncFolderExplorerFromRoute(resolved.appId, resolved.meta)
       } else {
         this.openApp(resolved.appId, resolved.meta, 'replace')
       }
@@ -789,6 +1020,23 @@ export class Desktop {
       this.openApp('shortcuts', undefined, 'push')
       return
     }
+
+    // Folder back: Backspace or Alt+Left when a window with history is focused
+    const wantsBack = e.key === 'Backspace' || (e.altKey && e.key === 'ArrowLeft')
+    if (wantsBack) {
+      if (this.isMobile && !this.sheetLayer.hidden && this.sheetNavHistory.length > 0) {
+        e.preventDefault()
+        history.back()
+        return
+      }
+      const focused = this.wm.getFocused()
+      if (focused && !focused.minimized && this.canGoBack(focused.id)) {
+        e.preventDefault()
+        history.back()
+        return
+      }
+    }
+
     if (e.key === 'Escape') {
       if (this.paletteEl) {
         this.closePalette()
@@ -799,6 +1047,10 @@ export class Desktop {
         return
       }
       if (this.isMobile && !this.sheetLayer.hidden) {
+        if (this.sheetNavHistory.length > 0) {
+          history.back()
+          return
+        }
         this.closeSheet()
         return
       }
@@ -815,6 +1067,7 @@ export class Desktop {
     if (e.shiftKey && e.key.toLowerCase() === 'x') {
       e.preventDefault()
       this.wm.closeAll()
+      this.navHistory.clear()
       this.setUrl('/', 'replace')
       document.title = documentTitleFor('welcome')
       return
@@ -824,6 +1077,70 @@ export class Desktop {
       const focused = this.wm.getFocused()
       if (focused) this.wm.snap(focused.id, e.key === 'ArrowLeft' ? 'left' : 'right', this.bounds())
     }
+  }
+
+  /** Align the Projects explorer window with the browser URL (popstate). */
+  private syncFolderExplorerFromRoute(appId: AppId, meta?: Record<string, string>): void {
+    const explorer = this.wm.findFolderExplorer()
+    if (!explorer) {
+      this.openApp(appId, meta, 'replace')
+      return
+    }
+
+    const targetRoute = routeFor(appId, meta)
+    const same =
+      explorer.appId === appId &&
+      explorer.route === targetRoute &&
+      (appId !== 'project' || explorer.meta?.slug === meta?.slug)
+
+    if (same) {
+      this.wm.focus(explorer.id)
+      if (explorer.minimized) this.wm.restore(explorer.id, this.bounds())
+      return
+    }
+
+    const stack = this.navHistory.get(explorer.id) ?? []
+    const idx = stack.findIndex(
+      (e) =>
+        e.appId === appId &&
+        e.route === targetRoute &&
+        (appId !== 'project' || e.meta?.slug === meta?.slug),
+    )
+
+    if (idx >= 0) {
+      // Browser went back into a prior folder location — trim stack and restore
+      const prev = stack[idx]
+      this.navHistory.set(explorer.id, stack.slice(0, idx))
+      if (!this.navHistory.get(explorer.id)?.length) this.navHistory.delete(explorer.id)
+      this.wm.navigate(explorer.id, {
+        appId: prev.appId,
+        title: prev.title,
+        route: prev.route,
+        meta: prev.meta,
+      })
+      this.mountWindowContent(explorer.id, prev.appId, prev.meta)
+      this.syncWindowNavBack(explorer.id)
+      this.wm.focus(explorer.id)
+      document.title = documentTitleFor(prev.appId, prev.meta)
+      return
+    }
+
+    // Forward / unmatched — navigate in place without recording (URL already set)
+    if (canNavigateInPlace(explorer.appId, appId) || isFolderFamily(explorer.appId)) {
+      // If going "back" toward projects root, prefer popping one level when that matches
+      if (stack.length > 0 && appId === 'projects') {
+        this.navigateWindowBack(explorer.id, 'none')
+        const now = this.wm.getWindows().find((w) => w.id === explorer.id)
+        if (now?.appId === 'projects') {
+          document.title = documentTitleFor('projects')
+          return
+        }
+      }
+      this.navigateInWindow(explorer.id, appId, meta, 'replace', false)
+      return
+    }
+
+    this.openApp(appId, meta, 'replace')
   }
 
   private openPalette(): void {

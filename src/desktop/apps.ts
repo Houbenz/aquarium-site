@@ -146,6 +146,9 @@ export const desktopIconOrder: AppId[] = [
 
 export type OpenAppFn = (appId: AppId, meta?: Record<string, string>) => void
 
+/** Structural scroll-container classes that must survive content swaps. */
+const SCROLL_HOST_CLASSES = ['window-body', 'sheet-body'] as const
+
 export function renderAppContent(
   appId: AppId,
   host: HTMLElement,
@@ -153,7 +156,8 @@ export function renderAppContent(
   meta?: Record<string, string>,
 ): void {
   host.replaceChildren()
-  host.className = `app-content app-${appId}`
+  const preserved = SCROLL_HOST_CLASSES.filter((c) => host.classList.contains(c))
+  host.className = [...preserved, 'app-content', `app-${appId}`].join(' ')
 
   switch (appId) {
     case 'welcome':
@@ -323,10 +327,6 @@ function renderProjectDetail(slug: string, openApp: OpenAppFn): HTMLElement {
   for (const s of p.stack) stack.append(el('li', undefined, s))
   root.append(el('h3', undefined, 'Stack'))
   root.append(stack)
-  const back = el('button', 'os-btn ghost', '← Projects folder')
-  back.type = 'button'
-  back.addEventListener('click', () => openApp('projects'))
-  root.append(back)
   return root
 }
 
@@ -462,6 +462,7 @@ function renderShortcuts(): HTMLElement {
   const rows: [string, string][] = [
     ['⌘/Ctrl + K  or  /', 'Command palette'],
     ['?  or  .', 'This shortcuts window'],
+    ['Backspace  or  Alt + ←', 'Back in folder window'],
     ['Shift + W', 'Close focused window'],
     ['Shift + X', 'Close all windows'],
     ['Shift + ← / →', 'Snap window left / right'],
@@ -505,4 +506,20 @@ export function routeFor(appId: AppId, meta?: Record<string, string>): string {
 export function documentTitleFor(appId: AppId, meta?: Record<string, string>): string {
   const def = apps[appId]
   return typeof def.documentTitle === 'function' ? def.documentTitle(meta) : def.documentTitle
+}
+
+export function titleFor(appId: AppId, meta?: Record<string, string>): string {
+  if (appId === 'project' && meta?.slug) {
+    return findProject(meta.slug)?.name ?? apps.project.title
+  }
+  return apps[appId].title
+}
+
+/** Apps that share one explorer window (folder → child navigates in place). */
+export function isFolderFamily(appId: AppId): boolean {
+  return appId === 'projects' || appId === 'project'
+}
+
+export function canNavigateInPlace(from: AppId, to: AppId): boolean {
+  return isFolderFamily(from) && isFolderFamily(to)
 }

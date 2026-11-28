@@ -49,8 +49,33 @@ export class WindowManager {
     })
   }
 
+  /** Single shared window for folder explorers (e.g. Projects ↔ project detail). */
+  findFolderExplorer(): WindowState | undefined {
+    return this.windows.find((w) => w.appId === 'projects' || w.appId === 'project')
+  }
+
   findByRoute(route: string): WindowState | undefined {
     return this.windows.find((w) => w.route === route)
+  }
+
+  /** In-place content swap (folder navigation) without creating a new window. */
+  navigate(
+    id: string,
+    opts: {
+      appId: AppId
+      title: string
+      route: string
+      meta?: Record<string, string>
+    },
+  ): WindowState | null {
+    const win = this.windows.find((w) => w.id === id)
+    if (!win) return null
+    win.appId = opts.appId
+    win.title = opts.title
+    win.route = opts.route
+    win.meta = opts.meta
+    this.focus(id)
+    return win
   }
 
   private desktopArea(bounds: DesktopBounds): { x: number; y: number; w: number; h: number } {
@@ -76,10 +101,8 @@ export class WindowManager {
     preferred?: Partial<Rect>
   }): WindowState {
     if (opts.singleton !== false) {
-      const existing =
-        opts.appId === 'project' && opts.meta?.slug
-          ? this.findByApp('project', 'slug', opts.meta.slug)
-          : this.findByApp(opts.appId)
+      const isFolder = opts.appId === 'projects' || opts.appId === 'project'
+      const existing = isFolder ? this.findFolderExplorer() : this.findByApp(opts.appId)
       if (existing) {
         this.focus(existing.id)
         if (existing.minimized) this.restore(existing.id, opts.bounds)
