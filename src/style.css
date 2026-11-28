@@ -14,7 +14,7 @@
   --warn: #e0c070;
   --ok: #70c090;
   --menu-h: 44px;
-  --font-ui: 'Outfit', 'Segoe UI', sans-serif;
+  --font-ui: 'Fraunces Variable', Georgia, serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --shadow-win: 0 18px 48px rgba(0, 8, 18, 0.45), 0 2px 8px rgba(0, 12, 24, 0.35);
@@ -37,10 +37,12 @@ body {
 
 body {
   font-family: var(--font-ui);
-  font-weight: 300;
+  font-weight: 400;
+  font-optical-sizing: auto;
+  font-variation-settings: 'SOFT' 50, 'WONK' 0;
   color: var(--ink);
   background: #0a3d4a;
-  line-height: 1.55;
+  line-height: 1.6;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -161,9 +163,9 @@ button {
 }
 
 .logo-text {
-  font-weight: 500;
+  font-weight: 600;
   font-size: 0.85rem;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
 }
 
 .menu-nav {
@@ -404,10 +406,10 @@ button {
 }
 
 .desktop-icon-label {
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   font-weight: 500;
   text-align: center;
-  line-height: 1.25;
+  line-height: 1.3;
   color: #e8f6ff;
   text-shadow: 0 1px 4px rgba(0, 10, 20, 0.95), 0 0 14px rgba(0, 20, 40, 0.7);
   max-width: 100%;
@@ -675,13 +677,15 @@ button {
 }
 
 .app-content :is(h1, h2, h3) {
-  font-weight: 500;
-  letter-spacing: 0.01em;
+  font-weight: 625;
+  letter-spacing: -0.01em;
   margin: 0 0 0.65rem;
+  line-height: 1.3;
 }
 
 .app-heading {
-  font-size: 1.15rem;
+  font-size: 1.12rem;
+  letter-spacing: -0.015em;
 }
 
 .app-lede {
@@ -791,15 +795,18 @@ button {
 }
 
 .welcome-name {
-  font-size: clamp(1.6rem, 3vw, 2.1rem);
-  font-weight: 500;
+  font-size: clamp(1.45rem, 2.8vw, 1.95rem);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
   margin: 0 0 0.2rem;
 }
 
 .welcome-title {
   margin: 0 0 0.85rem;
   color: var(--accent);
-  font-weight: 450;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .welcome-pitch {
@@ -817,6 +824,8 @@ button {
 .doc-app .doc-body,
 .cv-app {
   font-family: var(--font-mono);
+  font-variation-settings: normal;
+  font-optical-sizing: none;
   font-size: 0.82rem;
   line-height: 1.65;
 }
@@ -1057,12 +1066,15 @@ button {
 }
 
 .cv-doc h1 {
-  font-size: 1.35rem;
+  font-size: 1.25rem;
+  font-weight: 650;
+  letter-spacing: -0.015em;
   margin-bottom: 0.2rem;
 }
 
 .cv-doc h2 {
   font-size: 0.95rem;
+  font-weight: 600;
   margin-top: 1.25rem;
   color: var(--accent);
   border-bottom: 1px solid rgba(160, 220, 235, 0.15);
@@ -1071,6 +1083,7 @@ button {
 
 .cv-doc h3 {
   font-size: 0.88rem;
+  font-weight: 600;
   margin: 0.75rem 0 0.2rem;
 }
 
@@ -1100,6 +1113,8 @@ button {
 
 .shortcut-table .keys {
   font-family: var(--font-mono);
+  font-variation-settings: normal;
+  font-optical-sizing: none;
   font-size: 0.78rem;
   color: var(--accent);
   white-space: nowrap;
@@ -1261,7 +1276,8 @@ button {
 .sheet-title {
   margin: 0;
   font-size: 1rem;
-  font-weight: 500;
+  font-weight: 625;
+  letter-spacing: -0.01em;
 }
 
 .sheet-body {

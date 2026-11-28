@@ -76,6 +76,9 @@ src/aquarium/              # three.js scene (config, fish, environment)
 
 ## Credits
 
+UI typeface: [Fraunces](https://github.com/undercasetype/Fraunces) by [Undercase Type](https://undercase.xyz/) —
+[SIL Open Font License 1.1](https://openfontlicense.org/), self-hosted via [`@fontsource-variable/fraunces`](https://www.npmjs.com/package/@fontsource-variable/fraunces).
+
 Small 3D fish model by [RBG_illustrations](https://sketchfab.com/RBG_illustrations) —
 [Lowpoly Fish](https://sketchfab.com/3d-models/lowpoly-fish-846b8fd265ce418787e10dcd98423c0e) —
 licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

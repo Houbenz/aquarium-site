@@ -1,3 +1,4 @@
+import '@fontsource-variable/fraunces/full.css'
 import './style.css'
 import { Desktop } from './desktop/Desktop'
 
