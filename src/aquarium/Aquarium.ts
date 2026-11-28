@@ -98,6 +98,15 @@ export class Aquarium {
       window.addEventListener('deviceorientation', this.onDeviceOrientation, { passive: true })
     }
 
+    // Dev-only inspection hook, enabled by the same `?species=` query param that
+    // forces the school mix (see readSpeciesOverride in fishSchool.ts).
+    if (new URLSearchParams(window.location.search).has('species')) {
+      ;(window as unknown as { __fishDebug?: () => unknown }).__fishDebug = () =>
+        this.school.debugSnapshot()
+      ;(window as unknown as { __fishMats?: () => unknown }).__fishMats = () =>
+        this.school.debugMaterials()
+    }
+
     this.tick = this.tick.bind(this)
     this.raf = requestAnimationFrame(this.tick)
   }

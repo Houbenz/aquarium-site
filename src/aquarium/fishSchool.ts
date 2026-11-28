@@ -182,6 +182,42 @@ const SLOT_X_SPAN = 1.2
  */
 const SLOT_X_REACH = SLOT_X_SPAN * 0.5
 
+/**
+ * Dev-only species override, read once from the query string:
+ *   ?species=coral   — every school is coral fish
+ *   ?species=default — no coral schools at all
+ * Anything else (and any non-browser host, e.g. the headless verify scripts)
+ * leaves the normal `coralFishVisual.schoolChance` mix in place.
+ */
+export type SpeciesOverride = 'coral' | 'default' | null
+
+function readSpeciesOverride(): SpeciesOverride {
+  if (typeof window === 'undefined') return null
+  const value = new URLSearchParams(window.location.search).get('species')
+  return value === 'coral' || value === 'default' ? value : null
+}
+
+/** Shape returned by `FishSchool.debugSnapshot()` — primitives only. */
+export type FishSchoolDebug = {
+  speciesLoaded: number
+  speciesOverride: SpeciesOverride
+  holdForModel: boolean
+  activeSchools: number
+  coralSchools: number
+  /** Fish currently in a coral school. */
+  coralFish: number
+  /** Of those, how many have a non-zero fade. */
+  coralVisible: number
+  /** Largest fade value seen on a coral fish. */
+  coralMaxFade: number
+  /** World-space scale of the coral mesh's instance for one coral fish. */
+  coralScale: number
+  /** Position of that same fish. */
+  coralAt: [number, number, number]
+  /** Nose-to-tail extent of the coral geometry, after normalisation. */
+  coralGeomSize: [number, number, number]
+}
+
 export type FishLifecycleEvent = 'spawn' | 'despawn'
 
 /**
@@ -295,6 +331,8 @@ export class FishSchool {
    */
   private holdForModel = true
   private holdTimer = 0
+  /** See readSpeciesOverride — dev-only `?species=` forcing. */
+  private readonly speciesForce: SpeciesOverride = readSpeciesOverride()
 
   constructor(count: number, reducedMotion: boolean) {
     this.reducedMotion = reducedMotion
@@ -649,6 +687,61 @@ export class FishSchool {
     return Math.max(spawnX - this.halfWidthAt(z), 0) / Math.max(speed, 0.05)
   }
 
+  /** Dev-only state dump for the `?species=` harness (see readSpeciesOverride). */
+  debugSnapshot(): FishSchoolDebug {
+    const coralSlot = this.species[1]
+    let coralSchools = 0
+    for (const s of this.schools) if (s.active && s.species === 1) coralSchools++
+
+    let coralFish = 0
+    let coralVisible = 0
+    let coralMaxFade = 0
+    let sample = -1
+    for (let i = 0; i < this.activeCount; i++) {
+      if (this.speciesOf(i) !== 1 || this.schoolOf[i] === NO_SCHOOL) continue
+      coralFish++
+      if (this.fadeArr[i] > 0) coralVisible++
+      if (this.fadeArr[i] > coralMaxFade) {
+        coralMaxFade = this.fadeArr[i]
+        sample = i
+      }
+      if (sample < 0) sample = i
+    }
+
+    const scale = new THREE.Vector3()
+    const pos = new THREE.Vector3()
+    if (coralSlot && sample >= 0) {
+      const m = new THREE.Matrix4()
+      coralSlot.mesh.getMatrixAt(sample, m)
+      m.decompose(pos, new THREE.Quaternion(), scale)
+    }
+
+    const size = new THREE.Vector3()
+    if (coralSlot) {
+      coralSlot.mesh.geometry.computeBoundingBox()
+      coralSlot.mesh.geometry.boundingBox?.getSize(size)
+    }
+
+    return {
+      speciesLoaded: this.species.length,
+      speciesOverride: this.speciesForce,
+      holdForModel: this.holdForModel,
+      activeSchools: this.activeSchools(),
+      coralSchools,
+      coralFish,
+      coralVisible,
+      coralMaxFade,
+      coralScale: scale.x,
+      coralAt: [pos.x, pos.y, pos.z],
+      coralGeomSize: [size.x, size.y, size.z],
+    }
+  }
+
+  /** TEMP probe */
+  debugMaterials(): THREE.Material[] {
+    return this.species.map((s) => s.material)
+  }
+
   /** Observe spawn / despawn positions (headless checks). */
   setLifecycleListener(fn: FishLifecycleListener | null): void {
     this.lifecycle = fn
@@ -883,8 +976,13 @@ export class FishSchool {
     if (slot < 0) return false
 
     // Single-species school: roughly one in three is coral fish, once loaded
-    const species =
-      this.species.length > 1 && Math.random() < coralFishVisual.schoolChance ? 1 : 0
+    const wantsCoral =
+      this.speciesForce === 'coral'
+        ? true
+        : this.speciesForce === 'default'
+          ? false
+          : Math.random() < coralFishVisual.schoolChance
+    const species = this.species.length > 1 && wantsCoral ? 1 : 0
     const coral = species === 1
 
     const limit = Math.min(this.activeCount, this.pendingCount)
