@@ -19,8 +19,6 @@ export class Aquarium {
   private readonly school: FishSchool
   private readonly environment: UnderwaterEnvironment
   private readonly reef: ReefDecor
-  private readonly mouse = new THREE.Vector2(0, 0)
-  private readonly targetMouse = new THREE.Vector2(0, 0)
   private scrollProgress = 0
   private targetScroll = 0
   private raf = 0
@@ -85,17 +83,11 @@ export class Aquarium {
     this.fishParallaxBase.copy(this.school.group.position)
 
     this.onResize = this.onResize.bind(this)
-    this.onPointerMove = this.onPointerMove.bind(this)
     this.onScroll = this.onScroll.bind(this)
-    this.onDeviceOrientation = this.onDeviceOrientation.bind(this)
     window.addEventListener('resize', this.onResize)
-    window.addEventListener('pointermove', this.onPointerMove, { passive: true })
     if (!this.onDesktop) {
       window.addEventListener('scroll', this.onScroll, { passive: true })
       this.onScroll()
-    }
-    if (!this.reducedMotion && window.DeviceOrientationEvent) {
-      window.addEventListener('deviceorientation', this.onDeviceOrientation, { passive: true })
     }
 
     // Dev-only inspection hook, enabled by the same `?species=` query param that
@@ -171,21 +163,6 @@ export class Aquarium {
     return this.camera.position.clone().add(dir.multiplyScalar(dist))
   }
 
-  private onPointerMove(e: PointerEvent): void {
-    if (this.reducedMotion) return
-    const x = (e.clientX / window.innerWidth) * 2 - 1
-    const y = (e.clientY / window.innerHeight) * 2 - 1
-    this.targetMouse.set(x, y)
-  }
-
-  private onDeviceOrientation(e: DeviceOrientationEvent): void {
-    if (this.reducedMotion || e.beta == null || e.gamma == null) return
-    // Gentle tilt contribution (phones); pointer still dominates when present
-    const nx = THREE.MathUtils.clamp((e.gamma ?? 0) / 30, -1, 1)
-    const ny = THREE.MathUtils.clamp(((e.beta ?? 45) - 45) / 30, -1, 1)
-    this.targetMouse.lerp(new THREE.Vector2(nx, ny), 0.35)
-  }
-
   private onScroll(): void {
     const max = Math.max(document.documentElement.scrollHeight - window.innerHeight, 1)
     this.targetScroll = window.scrollY / max
@@ -214,7 +191,6 @@ export class Aquarium {
     const dt = Math.min(this.clock.getDelta(), 0.05) * (this.quality === 'low' ? 2 : 1)
     const time = this.clock.elapsedTime
 
-    this.mouse.lerp(this.targetMouse, 0.04)
     if (!this.onDesktop) {
       this.scrollProgress += (this.targetScroll - this.scrollProgress) * 0.06
     } else {
@@ -223,23 +199,16 @@ export class Aquarium {
     }
 
     const depth = this.scrollProgress * camConfig.depthPerScroll * (this.onDesktop ? 0.25 : 1)
-    // Camera parallax kept mild — depth layers do most of the motion against fixed CSS bg
-    const parallax = this.reducedMotion ? 0 : camConfig.mouseParallax * (this.onDesktop ? 0.28 : 0.55)
 
-    this.camera.position.x = this.mouse.x * parallax
-    this.camera.position.y = camConfig.baseY - depth + this.mouse.y * parallax * 0.35
+    this.camera.position.x = 0
+    this.camera.position.y = camConfig.baseY - depth
     this.camera.position.z = 10 + this.scrollProgress * (this.onDesktop ? 0.4 : 1.5)
-    this.camera.lookAt(
-      this.mouse.x * parallax * 0.3,
-      camConfig.baseY - depth - 0.5,
-      -camConfig.lookAhead,
-    )
+    this.camera.lookAt(0, camConfig.baseY - depth - 0.5, -camConfig.lookAhead)
 
     const fog = this.scene.fog as THREE.FogExp2
     fog.color.set(palette.fog)
     fog.density = 0.032 + this.scrollProgress * 0.028
 
-    this.reef.setParallaxTarget(this.mouse.x, this.mouse.y)
     this.reef.update(time, dt)
 
     // Mid-depth fish shift with reef parallax (less than near reef, more than far)
@@ -263,9 +232,7 @@ export class Aquarium {
     this.disposed = true
     cancelAnimationFrame(this.raf)
     window.removeEventListener('resize', this.onResize)
-    window.removeEventListener('pointermove', this.onPointerMove)
     window.removeEventListener('scroll', this.onScroll)
-    window.removeEventListener('deviceorientation', this.onDeviceOrientation)
     this.school.dispose()
     this.reef.dispose()
     this.environment.dispose()

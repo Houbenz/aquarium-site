@@ -3,3 +3,13 @@
 
   ➜  Local:   http://localhost:5199/
   ➜  Network: use --host to expose
+14:48:15 [vite] (client) page reload src/aquarium/config.ts
+14:48:17 [vite] (client) page reload src/aquarium/Aquarium.ts
+14:48:22 [vite] (client) page reload src/aquarium/Aquarium.ts
+14:48:26 [vite] (client) page reload src/aquarium/Aquarium.ts
+14:48:28 [vite] (client) page reload src/aquarium/Aquarium.ts
+14:48:33 [vite] (client) page reload src/aquarium/Aquarium.ts
+14:48:37 [vite] (client) page reload src/aquarium/Aquarium.ts
+14:48:39 [vite] (client) page reload src/aquarium/Aquarium.ts
+14:48:43 [vite] (client) page reload src/aquarium/reefDecor.ts
+14:48:46 [vite] (client) page reload src/aquarium/reefDecor.ts

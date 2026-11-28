@@ -156,7 +156,6 @@ export class ReefDecor {
   private readonly reducedMotion: boolean
   private disposed = false
   private readonly parallax = new THREE.Vector2(0, 0)
-  private readonly targetParallax = new THREE.Vector2(0, 0)
   private idlePhase = Math.random() * Math.PI * 2
   private loaded = false
   private camera: THREE.PerspectiveCamera | null = null
@@ -383,24 +382,13 @@ export class ReefDecor {
     if (this.loaded) this.relayout()
   }
 
-  setParallaxTarget(nx: number, ny: number): void {
-    if (this.reducedMotion) {
-      this.targetParallax.set(0, 0)
-      return
-    }
-    this.targetParallax.set(nx, ny)
-  }
-
   update(time: number, dt: number): void {
     if (this.reducedMotion) return
 
     this.idlePhase += dt * 0.22
     // Horizontal idle only — vertical drift would lift decor off the floor
     const idleX = Math.sin(this.idlePhase) * 0.18
-    this.parallax.lerp(
-      new THREE.Vector2(this.targetParallax.x + idleX, this.targetParallax.y),
-      1 - Math.exp(-dt * 3.2),
-    )
+    this.parallax.lerp(new THREE.Vector2(idleX, 0), 1 - Math.exp(-dt * 3.2))
 
     for (const row of this.rows) {
       // Distant scenery barely shifts; the school moves several times as much

@@ -59,8 +59,6 @@ Edit `src/aquarium/config.ts`:
 | `schoolSizes.*` | School size classes, the depth each swims at, and how many share the frame |
 | `flock.*` | Boids tuning: alignment / cohesion / separation, speed, turn-rate cap |
 | `schoolPath.*` | Crossing time, spawn pacing, leader drift, split / merge timing |
-| `camera.mouseParallax` | Mouse parallax strength |
-
 Schools migrate right to left. Each one spawns fully outside the right edge of
 the frustum, follows a gently drifting leader across the frame, sometimes splits
 into two sub-groups and re-merges, then is recycled once its last fish is past

@@ -234,7 +234,6 @@ export const schoolBand = {
 export const camera = {
   baseY: 1.2,
   depthPerScroll: 8,
-  mouseParallax: 1.4,
   lookAhead: 2.5,
 } as const
 
