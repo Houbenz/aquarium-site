@@ -78,22 +78,29 @@ export const coralFishVisual = {
   speedScale: 0.85,
   /**
    * Overall size next to the default fish. Both are normalised to the same
-   * nose-to-tail length, so this only trims the taller silhouette a little.
+   * nose-to-tail length; the angelfish is drawn larger so its disc-shaped
+   * body and spot pattern stay legible at swim-band depth.
    */
-  scale: 0.9,
+  scale: 1.35,
   /** Body-bend amplitude as a fraction of the default fish's swim wave. */
   swayAmplitude: 0.5,
   /** Body-bend rate as a fraction of the default tail beat. */
   beatScale: 0.6,
-  roughness: 0.5,
+  roughness: 0.38,
   metalness: 0.02,
   /**
-   * The baseColor PNG has no alpha channel, so the cutout is driven by
-   * luminance: only the pure-black area outside the UV island is discarded.
+   * The baseColor texture is a dark navy, which the key light alone leaves
+   * near-black underwater; re-using it as an emissive map lifts the body and
+   * keeps the cyan spots readable.
    */
-  cutoutLow: 0.012,
-  cutoutHigh: 0.05,
-  alphaTest: 0.25,
+  emissiveIntensity: 0.42,
+  /** Share of the water fog that is pulled back off this species (0 = full fog). */
+  fogRelief: 0.35,
+  /**
+   * Yaw cap in radians, tighter than schoolPath.maxYaw: the angelfish is a
+   * flat disc and only reads as a fish seen broadside, never edge-on.
+   */
+  maxYaw: 0.12,
 } as const
 
 export const aquariumBounds = {

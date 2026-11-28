@@ -97,42 +97,36 @@ const FRAGMENT_FADE = /* glsl */ `
 `
 
 /**
- * Luminance cutout for a baseColor texture that has no alpha channel: the black
- * area outside the UV island becomes alpha 0 and is dropped by alphaTest, so the
- * border can never bleed onto a silhouette. The window is deliberately tiny, so
- * the dark (but not black) flanks of the fish itself stay opaque.
+ * Pulls part of the water fog back off a species, for a dark-textured fish the
+ * teal haze would otherwise flatten into a silhouette. The un-fogged colour is
+ * kept across <fog_fragment> and mixed back in afterwards.
  */
-export type FishCutoutUniforms = {
-  uCutoutLow: { value: number }
-  uCutoutHigh: { value: number }
+export type FishFogReliefUniforms = {
+  uFogRelief: { value: number }
 }
 
-const FRAGMENT_CUTOUT_DECLARATIONS = /* glsl */ `
-uniform float uCutoutLow;
-uniform float uCutoutHigh;
+const FRAGMENT_FOG_RELIEF_DECLARATIONS = /* glsl */ `
+uniform float uFogRelief;
 `
 
-const FRAGMENT_CUTOUT = /* glsl */ `
-{
-  float texLum = max(max(diffuseColor.r, diffuseColor.g), diffuseColor.b);
-  diffuseColor.a *= smoothstep(uCutoutLow, uCutoutHigh, texLum);
-}
-`
-
-export function injectFishCutout(
+export function injectFishFogRelief(
   shader: ShaderPatchTarget,
-  uniforms: FishCutoutUniforms,
+  uniforms: FishFogReliefUniforms,
 ): void {
-  shader.uniforms.uCutoutLow = uniforms.uCutoutLow
-  shader.uniforms.uCutoutHigh = uniforms.uCutoutHigh
+  shader.uniforms.uFogRelief = uniforms.uFogRelief
 
   let frag = shader.fragmentShader
-  frag = replaceOnce(frag, '#include <common>', `#include <common>${FRAGMENT_CUTOUT_DECLARATIONS}`)
-  // Right before <alphatest_fragment>, with the map already folded into diffuseColor
   frag = replaceOnce(
     frag,
-    '#include <alphamap_fragment>',
-    `#include <alphamap_fragment>${FRAGMENT_CUTOUT}`,
+    '#include <common>',
+    `#include <common>${FRAGMENT_FOG_RELIEF_DECLARATIONS}`,
+  )
+  frag = replaceOnce(
+    frag,
+    '#include <fog_fragment>',
+    `vec3 fishPreFog = gl_FragColor.rgb;
+#include <fog_fragment>
+gl_FragColor.rgb = mix(gl_FragColor.rgb, fishPreFog, uFogRelief);`,
   )
   shader.fragmentShader = frag
 }

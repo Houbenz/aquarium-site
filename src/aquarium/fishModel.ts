@@ -20,8 +20,8 @@ type SpeciesModel = {
   dorsalAxis: THREE.Vector3
   roughness: number
   metalness: number
-  /** Luminance cutout threshold, or 0 for species whose texture has no border. */
-  alphaTest: number
+  /** Re-use the baseColor map as an emissive map at this strength, or 0 for none. */
+  emissiveIntensity: number
 }
 
 /**
@@ -36,7 +36,7 @@ export function loadFishModel(url = fishVisual.modelUrl): Promise<PreparedFishMo
     dorsalAxis: FISH_MODEL_DORSAL_AXIS,
     roughness: fishVisual.roughness,
     metalness: fishVisual.metalness,
-    alphaTest: 0,
+    emissiveIntensity: 0,
   })
 }
 
@@ -50,7 +50,7 @@ export function loadCoralFishModel(
     dorsalAxis: CORAL_FISH_MODEL_DORSAL_AXIS,
     roughness: coralFishVisual.roughness,
     metalness: coralFishVisual.metalness,
-    alphaTest: coralFishVisual.alphaTest,
+    emissiveIntensity: coralFishVisual.emissiveIntensity,
   })
 }
 
@@ -168,9 +168,15 @@ function buildFishMaterial(
   base.color.set(0xffffff)
   base.vertexColors = false
 
-  // Cutout species: the shader turns near-black texels into alpha 0 (see
-  // injectFishCutout), and alphaTest discards them before they are lit.
-  if (species.alphaTest > 0) base.alphaTest = species.alphaTest
+  // The mesh already defines the silhouette, so nothing is keyed out of the
+  // texture — the smeared regions of the atlas are UV padding off the mesh.
+  base.alphaTest = 0
+
+  if (species.emissiveIntensity > 0 && base.map) {
+    base.emissiveMap = base.map
+    base.emissive.set(0xffffff)
+    base.emissiveIntensity = species.emissiveIntensity
+  }
 
   // Slight env response so caustic / key light catch the flanks
   base.envMapIntensity = 0.85

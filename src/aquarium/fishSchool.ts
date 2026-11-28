@@ -22,7 +22,7 @@ import {
   wrapAngle,
 } from './fishOrientation'
 import { loadCoralFishModel, loadFishModel } from './fishModel'
-import { createFishShaderUniforms, injectFishCutout, injectFishShader } from './fishShader'
+import { createFishShaderUniforms, injectFishFogRelief, injectFishShader } from './fishShader'
 
 const proceduralVertexShader = /* glsl */ `
   attribute float aPhase;
@@ -147,6 +147,8 @@ type SpeciesSlot = {
   scaleMul: number
   /** Body-bend rate relative to fishVisual.tailBeatHz. */
   beatScale: number
+  /** Yaw cone around the travel axis, in radians. */
+  maxYaw: number
 }
 
 /** Sub-pixel scale used to park an instance that belongs to another species. */
@@ -399,6 +401,7 @@ export class FishSchool {
       // Procedural body is ~3.7 units long; shrink it until the glTF lands
       scaleMul: 0.32,
       beatScale: 1,
+      maxYaw: schoolPath.maxYaw,
     })
 
     const colors = new Float32Array(count * 3)
@@ -538,18 +541,15 @@ export class FishSchool {
     // No animation in the model: the body bend is the only thing that keeps the
     // coral fish from looking rigid, so it is gentler but always on.
     uniforms.uSwimAmp.value *= coralFishVisual.swayAmplitude
-    const cutout = {
-      uCutoutLow: { value: coralFishVisual.cutoutLow },
-      uCutoutHigh: { value: coralFishVisual.cutoutHigh },
-    }
+    const fogRelief = { uFogRelief: { value: coralFishVisual.fogRelief } }
 
     material.transparent = true
     material.depthWrite = true
     material.onBeforeCompile = (shader) => {
       injectFishShader(shader, uniforms)
-      injectFishCutout(shader, cutout)
+      injectFishFogRelief(shader, fogRelief)
     }
-    material.customProgramCacheKey = () => 'coralFishSwim_v1'
+    material.customProgramCacheKey = () => 'coralFishSwim_v2'
     material.needsUpdate = true
 
     const count = this.boids.length
@@ -560,6 +560,7 @@ export class FishSchool {
       uniforms,
       scaleMul: coralFishVisual.scale,
       beatScale: coralFishVisual.beatScale,
+      maxYaw: coralFishVisual.maxYaw,
     })
 
     for (let i = 0; i < count; i++) {
@@ -1276,7 +1277,7 @@ export class FishSchool {
     if (len > maxSpeed) this._newVel.setLength(maxSpeed)
     else if (len < minSpeed) this._newVel.setLength(minSpeed)
     this.limitPitch(i, this._newVel)
-    this.limitTravelYaw(this._newVel)
+    this.limitTravelYaw(this._newVel, this.species[s.species].maxYaw)
     b.velocity.copy(this._newVel)
   }
 
@@ -1308,9 +1309,10 @@ export class FishSchool {
 
   /**
    * Hard guarantee for the migration: the horizontal heading never leaves a
-   * ±maxYaw cone around -X, so no fish ever turns back into the frame.
+   * ±maxYaw cone around -X, so no fish ever turns back into the frame. Flat
+   * species pass a tighter cone so they are always seen broadside.
    */
-  private limitTravelYaw(vel: THREE.Vector3): void {
+  private limitTravelYaw(vel: THREE.Vector3, maxYaw: number): void {
     const hl = Math.hypot(vel.x, vel.z)
     if (hl < 1e-5) {
       vel.set(-Math.max(Math.abs(vel.y), 1e-3), vel.y, 0)
@@ -1318,7 +1320,7 @@ export class FishSchool {
     }
     // Angle away from the -X travel axis, positive toward +Z
     const yaw = Math.atan2(vel.z, -vel.x)
-    const clamped = THREE.MathUtils.clamp(yaw, -schoolPath.maxYaw, schoolPath.maxYaw)
+    const clamped = THREE.MathUtils.clamp(yaw, -maxYaw, maxYaw)
     if (clamped === yaw) return
     vel.x = -Math.cos(clamped) * hl
     vel.z = Math.sin(clamped) * hl
