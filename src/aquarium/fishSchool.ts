@@ -54,6 +54,7 @@ type Boid = {
 export class FishSchool {
   readonly mesh: THREE.InstancedMesh
   private readonly boids: Boid[]
+  private readonly scales: number[]
   private readonly dummy = new THREE.Object3D()
   private readonly material: THREE.ShaderMaterial
   private readonly colorAttr: THREE.InstancedBufferAttribute
@@ -61,9 +62,16 @@ export class FishSchool {
   private readonly desired = new THREE.Vector3()
   private readonly steer = new THREE.Vector3()
   private reducedMotion: boolean
+  private activeCount: number
+  private updateStride = 1
+  private strideOffset = 0
+  private attractor: THREE.Vector3 | null = null
+  private attractRadius = 0
+  private attractRepel = false
 
   constructor(count: number, reducedMotion: boolean) {
     this.reducedMotion = reducedMotion
+    this.activeCount = count
     const geometry = createFishGeometry()
     this.material = new THREE.ShaderMaterial({
       vertexShader: fishVertexShader,
@@ -81,9 +89,11 @@ export class FishSchool {
     this.mesh = new THREE.InstancedMesh(geometry, this.material, count)
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
     this.mesh.frustumCulled = false
+    this.mesh.count = count
 
     const colors = new Float32Array(count * 3)
     this.boids = []
+    this.scales = []
 
     for (let i = 0; i < count; i++) {
       const pos = new THREE.Vector3(
@@ -104,13 +114,13 @@ export class FishSchool {
 
       const hex = palette.fish[i % palette.fish.length]
       const c = new THREE.Color(hex)
-      // slight variation
       c.offsetHSL((Math.random() - 0.5) * 0.04, (Math.random() - 0.5) * 0.08, (Math.random() - 0.5) * 0.06)
       colors[i * 3] = c.r
       colors[i * 3 + 1] = c.g
       colors[i * 3 + 2] = c.b
 
       const scale = 0.28 + Math.random() * 0.22
+      this.scales.push(scale)
       this.dummy.position.copy(pos)
       this.dummy.scale.setScalar(scale)
       this.dummy.lookAt(pos.clone().add(vel))
@@ -123,17 +133,41 @@ export class FishSchool {
     this.mesh.instanceMatrix.needsUpdate = true
   }
 
+  setActiveCount(count: number): void {
+    this.activeCount = Math.max(1, Math.min(count, this.boids.length))
+    this.mesh.count = this.activeCount
+  }
+
+  setUpdateStride(stride: number): void {
+    this.updateStride = Math.max(1, stride)
+  }
+
+  setAttractor(pos: THREE.Vector3 | null, radius = 4, repel = false): void {
+    this.attractor = pos
+    this.attractRadius = radius
+    this.attractRepel = repel
+  }
+
   update(dt: number, time: number, depthBias: number): void {
     this.material.uniforms.uTime.value = time
-    const n = this.boids.length
+    const n = this.activeCount
     const speedScale = this.reducedMotion ? 0.25 : 1
+    this.strideOffset = (this.strideOffset + 1) % this.updateStride
 
     for (let i = 0; i < n; i++) {
+      if (this.updateStride > 1 && i % this.updateStride !== this.strideOffset) {
+        // Still advance position lightly for skipped boids
+        const bSkip = this.boids[i]
+        bSkip.position.addScaledVector(bSkip.velocity, dt * 0.5)
+        this.writeInstance(i, bSkip)
+        continue
+      }
+
       const b = this.boids[i]
       b.acceleration.set(0, 0, 0)
       this.applyFlocking(i)
       this.applyBounds(b, depthBias)
-      // gentle wander
+      this.applyAttractor(b)
       b.acceleration.x += (Math.random() - 0.5) * flock.wanderStrength
       b.acceleration.y += (Math.random() - 0.5) * flock.wanderStrength * 0.5
       b.acceleration.z += (Math.random() - 0.5) * flock.wanderStrength
@@ -143,16 +177,33 @@ export class FishSchool {
         b.velocity.setLength(flock.maxSpeed * speedScale)
       }
       b.position.addScaledVector(b.velocity, dt)
-
-      this.dummy.position.copy(b.position)
-      this.tmp.copy(b.position).add(b.velocity)
-      this.dummy.lookAt(this.tmp)
-      // Fish geometry faces +X; lookAt aligns -Z, so rotate
-      this.dummy.rotateY(Math.PI / 2)
-      this.dummy.updateMatrix()
-      this.mesh.setMatrixAt(i, this.dummy.matrix)
+      this.writeInstance(i, b)
     }
     this.mesh.instanceMatrix.needsUpdate = true
+  }
+
+  private writeInstance(i: number, b: Boid): void {
+    this.dummy.position.copy(b.position)
+    this.dummy.scale.setScalar(this.scales[i])
+    this.tmp.copy(b.position).add(b.velocity)
+    this.dummy.lookAt(this.tmp)
+    this.dummy.rotateY(Math.PI / 2)
+    this.dummy.updateMatrix()
+    this.mesh.setMatrixAt(i, this.dummy.matrix)
+  }
+
+  private applyAttractor(b: Boid): void {
+    if (!this.attractor || this.reducedMotion) return
+    const d = b.position.distanceTo(this.attractor)
+    if (d > this.attractRadius || d < 0.001) return
+    this.desired.subVectors(this.attractor, b.position).normalize()
+    const strength = (1 - d / this.attractRadius) * 0.04
+    if (this.attractRepel) {
+      b.acceleration.addScaledVector(this.desired, -strength * 1.6)
+    } else {
+      // Mild parting: push sideways + slight away
+      b.acceleration.addScaledVector(this.desired, -strength * 0.55)
+    }
   }
 
   private applyFlocking(index: number): void {
@@ -163,7 +214,7 @@ export class FishSchool {
     let neighbors = 0
     let sepCount = 0
 
-    for (let j = 0; j < this.boids.length; j++) {
+    for (let j = 0; j < this.activeCount; j++) {
       if (j === index) continue
       const other = this.boids[j]
       const d = self.position.distanceTo(other.position)

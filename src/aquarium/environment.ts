@@ -75,9 +75,12 @@ export class UnderwaterEnvironment {
   readonly group = new THREE.Group()
   private readonly causticMat: THREE.ShaderMaterial
   private readonly rayMats: THREE.ShaderMaterial[] = []
+  private readonly effectMeshes: THREE.Object3D[] = []
   private readonly particles: THREE.Points
   private readonly particleVel: Float32Array
   private readonly particleGeo: THREE.BufferGeometry
+  private lowPower = false
+  private particleStep = 1
 
   constructor(reducedMotion: boolean) {
     // Gradient backdrop sphere (inside-out)
@@ -132,6 +135,7 @@ export class UnderwaterEnvironment {
     floor.rotation.x = -Math.PI / 2
     floor.position.y = -aquariumBounds.y * 0.85
     this.group.add(floor)
+    this.effectMeshes.push(floor)
 
     // Surface shimmer plane
     const surface = new THREE.Mesh(
@@ -142,6 +146,7 @@ export class UnderwaterEnvironment {
     surface.position.y = aquariumBounds.y * 0.95
     this.group.add(surface)
     this.rayMats.push(surface.material as THREE.ShaderMaterial)
+    this.effectMeshes.push(surface)
 
     // Light rays
     const rayCount = reducedMotion ? 3 : 7
@@ -166,6 +171,7 @@ export class UnderwaterEnvironment {
       ray.rotation.y = Math.random() * Math.PI
       this.group.add(ray)
       this.rayMats.push(mat)
+      this.effectMeshes.push(ray)
     }
 
     // Drifting particles / plankton
@@ -195,17 +201,32 @@ export class UnderwaterEnvironment {
     this.group.add(this.particles)
   }
 
+  setLowPower(enabled: boolean): void {
+    this.lowPower = enabled
+    this.particleStep = enabled ? 3 : 1
+    this.effectMeshes.forEach((mesh, i) => {
+      mesh.visible = !enabled || i < 2
+    })
+    const pMat = this.particles.material as THREE.PointsMaterial
+    pMat.opacity = enabled ? 0.2 : 0.45
+  }
+
   update(time: number, dt: number, depthBias: number): void {
-    this.causticMat.uniforms.uTime.value = time
-    for (const mat of this.rayMats) {
-      if (mat.uniforms.uTime) mat.uniforms.uTime.value = time
+    if (!this.lowPower) {
+      this.causticMat.uniforms.uTime.value = time
+    }
+    for (let i = 0; i < this.rayMats.length; i++) {
+      const mat = this.rayMats[i]
+      if (this.effectMeshes[i + 1]?.visible && mat.uniforms.uTime) {
+        mat.uniforms.uTime.value = time
+      }
     }
 
     const pos = this.particleGeo.attributes.position as THREE.BufferAttribute
     const arr = pos.array as Float32Array
     const n = arr.length / 3
     const yShift = -depthBias * 0.4
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < n; i += this.particleStep) {
       arr[i * 3] += this.particleVel[i * 3] * dt
       arr[i * 3 + 1] += this.particleVel[i * 3 + 1] * dt
       arr[i * 3 + 2] += this.particleVel[i * 3 + 2] * dt

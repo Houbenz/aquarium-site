@@ -1,11 +1,6 @@
-# Hocine Benzagouta — Portfolio
+# Hocine Benzagouta — Portfolio (Underwater Desktop)
 
-Personal portfolio for **Hocine Benzagouta**, Senior Software Engineer in Paris. The page sits over a living underwater aquarium: schooling fish, depth fog, caustics, light rays, and drifting particles—inspired by the feel of Blue Marine Foundation’s *The Sea We Breathe* fish backgrounds (original procedural assets; nothing copied from that site).
-
-## Stack
-
-- [Vite](https://vitejs.dev/) + TypeScript
-- [three.js](https://threejs.org/) — WebGL scene, instanced procedural fish, custom shaders
+Personal portfolio for **Hocine Benzagouta**, Senior Software Engineer in Paris. The site is a glassy underwater OS desktop: a live three.js aquarium as wallpaper, desktop icons, a top menu bar, and portfolio content in overlapping windows (sheets on mobile).
 
 ## Run
 
@@ -21,6 +16,25 @@ npm run build    # production build → dist/
 npm run preview  # preview the production build
 ```
 
+## Stack
+
+- [Vite](https://vitejs.dev/) + TypeScript
+- [three.js](https://threejs.org/) — WebGL aquarium wallpaper (instanced fish, boids, caustics, rays)
+- Vanilla DOM window manager (drag, resize, snap, minimize, maximize)
+
+## Desktop shortcuts
+
+| Shortcut | Action |
+|----------|--------|
+| `⌘/Ctrl+K` or `/` | Command palette |
+| `?` or `.` | Keyboard shortcuts window |
+| `Shift+W` | Close focused window |
+| `Shift+X` | Close all windows |
+| `Shift+←/→` | Snap focused window |
+| `Esc` | Close palette / focused window |
+
+Routes: `/`, `/about`, `/career`, `/skills`, `/projects`, `/projects/<slug>`, `/education`, `/contact`, `/cv`.
+
 ## Tweak fish count & colors
 
 Edit `src/aquarium/config.ts`:
@@ -32,32 +46,29 @@ Edit `src/aquarium/config.ts`:
 | `fishCounts.reducedMotion` | Fish when `prefers-reduced-motion` is on (default `12`) |
 | `palette.fish` | Array of hex colors for fish bodies |
 | `palette.waterDeep` / `waterMid` / `waterShallow` | Background water gradient |
-| `palette.fog` | Exponential fog tint |
-| `palette.ray` / `caustic` / `particle` | Light rays, caustics, plankton |
-| `flock.*` | Boids: neighbor radius, separation, speeds |
-| `camera.depthPerScroll` | How far the camera dives as you scroll |
+| `flock.*` | Boids tuning |
 | `camera.mouseParallax` | Mouse parallax strength |
 
-After changing config, restart or refresh the dev server.
+Right-click the desktop for **Reduce fish count**. When windows cover most of the screen, the aquarium automatically lowers quality.
 
 ## Project structure
 
 ```
-index.html                 # Markup & content (from CV.txt)
-src/main.ts                # Boot aquarium + scroll reveals
-src/style.css              # Glass panels, typography, layout
-src/aquarium/config.ts     # Tunables (counts, colors, flocking)
-src/aquarium/Aquarium.ts   # Renderer, camera, scroll/mouse parallax
-src/aquarium/fishSchool.ts # Instanced fish + boids + swim shader
-src/aquarium/fishGeometry.ts # Procedural fish mesh
-src/aquarium/environment.ts  # Water gradient, caustics, rays, particles
+index.html                 # Shell
+src/main.ts                # Boot desktop + aquarium
+src/style.css              # Underwater OS chrome
+src/content/portfolio.ts   # CV / portfolio facts
+src/desktop/               # Desktop shell, apps, icons
+src/wm/                    # Window manager
+src/aquarium/              # three.js scene (config, fish, environment)
 ```
 
 ## Accessibility & performance
 
-- Fewer fish on mobile; still fewer with `prefers-reduced-motion`
-- Reduced motion also lowers swim amplitude and disables mouse parallax
-- Content remains fully readable without relying on the WebGL scene
+- Mobile (<768px): full-screen sheets instead of multi-window chrome
+- Fewer fish on mobile / reduced motion; lower quality when windows dominate
+- Renderer pauses when the tab is hidden
+- Content remains readable without relying on WebGL
 
 ## License
 

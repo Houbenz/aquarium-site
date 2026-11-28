@@ -22,6 +22,8 @@ export const fishCounts = {
   desktop: 85,
   mobile: 28,
   reducedMotion: 12,
+  /** Used when windows cover most of the desktop */
+  covered: 30,
 } as const
 
 export const aquariumBounds = {
