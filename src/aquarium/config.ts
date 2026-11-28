@@ -74,6 +74,13 @@ export const coralFishVisual = {
   schoolChance: 1 / 3,
   /** [min, max] fish — coral fish travel in small groups. */
   count: [3, 6],
+  /**
+   * [min, max] nearness within the depth band, as used by `schoolSizes.classes`
+   * (0 = back of the band, 1 = `schoolDepth.nearest`). A group this small keeps
+   * its own range: at the back of the band four angelfish are a few fog-washed
+   * specks, so they stay in the near half where the body pattern reads.
+   */
+  nearness: [0.55, 0.92],
   /** Travel speed relative to a default school at the same depth. */
   speedScale: 0.85,
   /**

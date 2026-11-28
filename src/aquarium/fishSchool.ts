@@ -1004,7 +1004,10 @@ export class FishSchool {
     const size = Math.min(Math.max(want, minSize), free)
 
     const s = this.schools[slot]
-    const nearness = THREE.MathUtils.lerp(cls.depth[0], cls.depth[1], Math.random())
+    // Coral schools are far smaller than any size class, so the class depth
+    // range would bury them in the fog — they pick their own nearness instead.
+    const depthRange = coral ? coralFishVisual.nearness : cls.depth
+    const nearness = THREE.MathUtils.lerp(depthRange[0], depthRange[1], Math.random())
 
     s.active = true
     s.species = species
