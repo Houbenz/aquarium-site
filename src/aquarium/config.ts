@@ -52,6 +52,15 @@ export const aquariumBounds = {
   z: 18,
 } as const
 
+/**
+ * Depth band (world Z) the school is confined to. The reef rows live behind
+ * `back`, so every fish always swims in front of the background scenery.
+ */
+export const schoolDepth = {
+  front: 9,
+  back: -9,
+} as const
+
 export const flock = {
   neighborRadius: 3.2,
   separationRadius: 1.1,
@@ -70,7 +79,11 @@ export const camera = {
   lookAhead: 2.5,
 } as const
 
-/** Stylized clay reef pack under public/models/reef (CC0). Metres, +Y up. */
+/**
+ * Stylized clay reef pack under public/models/reef (CC0). Metres, +Y up.
+ * The reef is pure background: two distant rows standing on the sand of
+ * public/bg/seafloor.webp, always behind `schoolDepth.back`.
+ */
 export const reefVisual = {
   basePath: '/models/reef',
   /** Soft multiply toward palette.reefTint (0 = texture only). */
@@ -78,8 +91,20 @@ export const reefVisual = {
   swayAmplitude: 0.045,
   swaySpeed: 1.05,
   anemonePulse: 0.035,
-  /** World-space Y band for the reef shelf (bottom ~25% of the view). */
-  shelfY: -4.2,
-  /** Horizontal half-span at reference aspect; scaled by aspect on resize. */
-  halfWidth: 11,
+  /** World Z of the two background rows (both behind the school). */
+  rowZ: [-15, -21],
+  /** Apparent-size multiplier of the far row relative to the near one. */
+  farRowScale: 0.74,
+  /** How far each row's colour is pulled toward the water fog. */
+  rowHaze: [0.32, 0.6],
+  /** Black-lift per row — flattens contrast with distance. */
+  rowLift: [0.1, 0.2],
+  /** Parallax multiplier per row; tiny, because the reef is far away. */
+  rowParallax: [0.1, 0.05],
+  /** NDC y the near row's bases rest on — the sand line of the backdrop photo. */
+  floorNdcY: -0.86,
+  /** Fraction of the visible width the rows span at their own depth. */
+  spread: 0.94,
+  /** Fraction of a piece's height buried in the sand. */
+  floorSink: 0.05,
 } as const

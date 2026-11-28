@@ -49,7 +49,8 @@ Edit `src/aquarium/config.ts`:
 | `fishVisual.tintStrength` | How strong the tint palette is |
 | `fishVisual.roughness` / `metalness` | PBR response under caustics / rays |
 | `palette.fog` | Fog / distant fade (teal matched to seafloor photo) |
-| `palette.reefTint` / `reefVisual.*` | Reef decor tint, sway, shelf layout |
+| `palette.reefTint` / `reefVisual.*` | Background reef rows: depth, apparent size, haze, sway |
+| `schoolDepth.front` / `back` | Depth band the school stays in (reef sits behind `back`) |
 | `flock.*` | Boids tuning |
 | `camera.mouseParallax` | Mouse parallax strength |
 

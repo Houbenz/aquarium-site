@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "verify:aquarium": "node --experimental-strip-types scripts/verify-fish-orientation.ts && node --experimental-strip-types scripts/verify-reef-layout.ts"
   },
   "devDependencies": {
     "@types/three": "^0.187.0",

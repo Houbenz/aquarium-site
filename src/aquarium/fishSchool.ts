@@ -1,6 +1,15 @@
 import * as THREE from 'three'
-import { aquariumBounds, fishCounts, fishVisual, flock, palette } from './config'
+import { aquariumBounds, fishCounts, fishVisual, flock, palette, schoolDepth } from './config'
 import { createFishGeometry } from './fishGeometry'
+import {
+  FISH_BANK_DAMPING,
+  FISH_BANK_GAIN,
+  FISH_MAX_BANK,
+  fishBasisFromHeading,
+  makeFishBasis,
+  resolveFishHeading,
+  wrapAngle,
+} from './fishOrientation'
 import { loadFishModel } from './fishModel'
 
 const proceduralVertexShader = /* glsl */ `
@@ -65,7 +74,17 @@ export class FishSchool {
   private readonly speedMul: number[]
   private readonly swimPhase: Float32Array
   private readonly swimSpeed: Float32Array
-  private readonly dummy = new THREE.Object3D()
+  /** Last usable unit heading per fish (3 floats each) — survives stalled velocity. */
+  private readonly heading: Float32Array
+  /** Smoothed bank angle per fish. */
+  private readonly roll: Float32Array
+  /** Previous yaw per fish, for the yaw-rate that drives the bank. */
+  private readonly yaw: Float32Array
+  private readonly basis = makeFishBasis()
+  private readonly _heading = new THREE.Vector3()
+  private readonly _fallback = new THREE.Vector3()
+  private readonly _matrix = new THREE.Matrix4()
+  private readonly _scale = new THREE.Vector3()
   private material: THREE.Material
   private swimUniforms: SwimUniforms | null = null
   private readonly colorAttr: THREE.InstancedBufferAttribute
@@ -109,6 +128,8 @@ export class FishSchool {
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
     this.mesh.frustumCulled = false
     this.mesh.count = count
+    // Drawn after the reef rows so the school always reads as the nearer layer
+    this.mesh.renderOrder = 1
 
     const colors = new Float32Array(count * 3)
     this.boids = []
@@ -117,6 +138,9 @@ export class FishSchool {
     this.speedMul = []
     this.swimPhase = new Float32Array(count)
     this.swimSpeed = new Float32Array(count)
+    this.heading = new Float32Array(count * 3)
+    this.roll = new Float32Array(count)
+    this.yaw = new Float32Array(count)
     /** Procedural body is ~3.7 units long; scale down until the unit-length glTF loads. */
     const proceduralScaleMul = 0.32
 
@@ -124,7 +148,7 @@ export class FishSchool {
       const pos = new THREE.Vector3(
         (Math.random() - 0.5) * aquariumBounds.x * 1.6,
         (Math.random() - 0.5) * aquariumBounds.y,
-        (Math.random() - 0.5) * aquariumBounds.z * 1.4,
+        THREE.MathUtils.lerp(schoolDepth.back + 1, schoolDepth.front - 1, Math.random()),
       )
       const speed = THREE.MathUtils.lerp(fishVisual.speedMin, fishVisual.speedMax, Math.random())
       this.speedMul.push(speed)
@@ -156,11 +180,12 @@ export class FishSchool {
       this.scaleFactors.push(factor)
       const scale = THREE.MathUtils.lerp(fishVisual.scaleMin, fishVisual.scaleMax, factor)
       this.scales.push(scale * proceduralScaleMul)
-      this.dummy.position.copy(pos)
-      this.dummy.scale.setScalar(this.scales[i])
-      this.dummy.lookAt(pos.clone().add(vel))
-      this.dummy.updateMatrix()
-      this.mesh.setMatrixAt(i, this.dummy.matrix)
+
+      this.heading[i * 3] = vel.x
+      this.heading[i * 3 + 1] = vel.y
+      this.heading[i * 3 + 2] = vel.z
+      this.yaw[i] = Math.atan2(vel.x, vel.z)
+      this.writeInstance(i, this.boids[i])
     }
 
     this.colorAttr = new THREE.InstancedBufferAttribute(colors, 3)
@@ -310,7 +335,7 @@ uniform float uSwimAmp;
       if (this.updateStride > 1 && i % this.updateStride !== this.strideOffset) {
         const bSkip = this.boids[i]
         bSkip.position.addScaledVector(bSkip.velocity, dt * 0.5)
-        this.writeInstance(i, bSkip)
+        this.writeInstance(i, bSkip, dt)
         continue
       }
 
@@ -329,19 +354,40 @@ uniform float uSwimAmp;
         b.velocity.setLength(maxSpeed)
       }
       b.position.addScaledVector(b.velocity, dt)
-      this.writeInstance(i, b)
+      this.writeInstance(i, b, dt)
     }
     this.mesh.instanceMatrix.needsUpdate = true
   }
 
-  private writeInstance(i: number, b: Boid): void {
-    this.dummy.position.copy(b.position)
-    this.dummy.scale.setScalar(this.scales[i])
-    this.tmp.copy(b.position).add(b.velocity)
-    this.dummy.lookAt(this.tmp)
-    this.dummy.rotateY(Math.PI / 2)
-    this.dummy.updateMatrix()
-    this.mesh.setMatrixAt(i, this.dummy.matrix)
+  /**
+   * Build the instance matrix from velocity: head along the (pitch-clamped)
+   * heading, dorsal derived from world up, plus a gentle bank into turns.
+   */
+  private writeInstance(i: number, b: Boid, dt = 0): void {
+    const h = i * 3
+    this._fallback.set(this.heading[h], this.heading[h + 1], this.heading[h + 2])
+    const heading = resolveFishHeading(b.velocity, this._fallback, this._heading)
+    this.heading[h] = heading.x
+    this.heading[h + 1] = heading.y
+    this.heading[h + 2] = heading.z
+
+    const yaw = Math.atan2(heading.x, heading.z)
+    const yawRate = dt > 1e-5 ? wrapAngle(yaw - this.yaw[i]) / dt : 0
+    this.yaw[i] = yaw
+    const targetRoll = THREE.MathUtils.clamp(
+      -yawRate * FISH_BANK_GAIN,
+      -FISH_MAX_BANK,
+      FISH_MAX_BANK,
+    )
+    const blend = dt > 0 ? 1 - Math.exp(-dt * FISH_BANK_DAMPING) : 1
+    this.roll[i] += (targetRoll - this.roll[i]) * blend
+
+    const basis = fishBasisFromHeading(heading, this.roll[i], this.basis)
+    const s = this.scales[i]
+    this._matrix.makeBasis(basis.x, basis.y, basis.z)
+    this._matrix.scale(this._scale.setScalar(s))
+    this._matrix.setPosition(b.position)
+    this.mesh.setMatrixAt(i, this._matrix)
   }
 
   private applyAttractor(b: Boid): void {
@@ -402,7 +448,6 @@ uniform float uSwimAmp;
     const margin = 2
     const bx = aquariumBounds.x
     const by = aquariumBounds.y
-    const bz = aquariumBounds.z
     const force = 0.08
     const yOffset = -depthBias * 0.35
 
@@ -410,8 +455,12 @@ uniform float uSwimAmp;
     if (b.position.x < -bx + margin) b.acceleration.x += force
     if (b.position.y > by - margin + yOffset) b.acceleration.y -= force
     if (b.position.y < -by + margin + yOffset) b.acceleration.y += force
-    if (b.position.z > bz - margin) b.acceleration.z -= force
-    if (b.position.z < -bz + margin) b.acceleration.z += force
+    if (b.position.z > schoolDepth.front - margin) b.acceleration.z -= force
+    if (b.position.z < schoolDepth.back + margin) b.acceleration.z += force
+
+    // Hard stop: the reef rows sit behind schoolDepth.back, so no fish may
+    // overshoot past them and break the background read.
+    b.position.z = THREE.MathUtils.clamp(b.position.z, schoolDepth.back, schoolDepth.front)
   }
 
   dispose(): void {

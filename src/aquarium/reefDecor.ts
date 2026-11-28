@@ -18,23 +18,20 @@ type SwayMode = 'bend' | 'pulse' | 'none'
 
 type Placement = {
   kind: ReefKind
-  /** Normalized x across shelf (−1 … 1). */
+  /** Normalized x across the visible width of its row (−1 … 1). */
   nx: number
-  /** 0 = near, 1 = far. */
-  depth: number
-  scale: number
+  /** 0 = near background row, 1 = far background row. */
+  row: 0 | 1
+  /** Apparent size as a fraction of the viewport height at that row's depth. */
+  sizeFrac: number
   yaw: number
   sway: SwayMode
-  /** Optional local offset on top of shelf (e.g. starfish on a rock). */
-  yLift?: number
 }
 
-type Layer = {
+type Row = {
   group: THREE.Group
   /** Parallax multiplier (near > far). */
   factor: number
-  baseX: number
-  baseY: number
 }
 
 type SwayTarget = {
@@ -43,8 +40,17 @@ type SwayTarget = {
   phase: number
   baseRotZ: number
   baseRotX: number
-  baseScaleX: number
-  baseScaleZ: number
+  /** Refreshed on every relayout, since scale is derived from the viewport. */
+  baseScale: number
+}
+
+type Template = {
+  /** Wrapper whose largest dimension is 1, base at y = 0, centred in XZ. */
+  object: THREE.Object3D
+  /** Widest horizontal extent at unit size, for the contact shadow. */
+  footprint: number
+  /** Height at unit size, for the sink into the sand. */
+  heightRatio: number
 }
 
 type PlacedDecor = {
@@ -52,6 +58,9 @@ type PlacedDecor = {
   root: THREE.Group
   model: THREE.Object3D
   shadow: THREE.Mesh | null
+  sway: SwayTarget | null
+  footprint: number
+  heightRatio: number
 }
 
 const MODEL_FILES: ReefKind[] = [
@@ -69,64 +78,40 @@ const MODEL_FILES: ReefKind[] = [
 
 const ROCK_KINDS = new Set<ReefKind>(['rock-outcrop', 'boulder-cluster'])
 
-/** Fraction of model height to bury below the floor plane. */
-const FLOOR_SINK = 0.08
-/** Push the floor slightly below the viewport bottom edge. */
-const FLOOR_BELOW_VIEW = 0.06
+/** Horizontal world units the reef slides across the full parallax range. */
+const PARALLAX_SPAN = 1.2
 
-/** Sparse layout spanning the shelf — clones fill width without heavy draw cost. */
+/**
+ * Sparse background scenery. `sizeFrac` is the piece's apparent size as a
+ * fraction of viewport height: ~5–12% for rock/coral, up to ~20% for tall kelp.
+ * The rows interleave in x so silhouettes never stack up.
+ */
 const PLACEMENTS: Placement[] = [
-  // Near anchors
-  { kind: 'rock-outcrop', nx: -0.82, depth: 0.08, scale: 1.35, yaw: 0.4, sway: 'none' },
-  { kind: 'boulder-cluster', nx: -0.55, depth: 0.12, scale: 1.1, yaw: -0.6, sway: 'none' },
-  { kind: 'kelp-tall', nx: -0.68, depth: 0.1, scale: 1.45, yaw: 0.2, sway: 'bend' },
-  { kind: 'kelp-clump', nx: -0.42, depth: 0.15, scale: 1.2, yaw: 1.1, sway: 'bend' },
-  { kind: 'anemone', nx: -0.5, depth: 0.11, scale: 0.85, yaw: 0.3, sway: 'pulse', yLift: 0.35 },
-  { kind: 'starfish', nx: -0.58, depth: 0.1, scale: 0.55, yaw: 1.8, sway: 'none', yLift: 0.55 },
-  { kind: 'staghorn-coral', nx: -0.28, depth: 0.18, scale: 1.05, yaw: -0.4, sway: 'none' },
-  { kind: 'seagrass', nx: -0.18, depth: 0.14, scale: 1.15, yaw: 0.7, sway: 'bend' },
+  // Far row first — drawn behind, smaller and hazier
+  { kind: 'boulder-cluster', nx: -0.93, row: 1, sizeFrac: 0.085, yaw: 0.3, sway: 'none' },
+  { kind: 'kelp-tall', nx: -0.78, row: 1, sizeFrac: 0.19, yaw: -0.7, sway: 'bend' },
+  { kind: 'rock-outcrop', nx: -0.52, row: 1, sizeFrac: 0.1, yaw: 1.2, sway: 'none' },
+  { kind: 'seagrass', nx: -0.22, row: 1, sizeFrac: 0.08, yaw: 0.4, sway: 'bend' },
+  { kind: 'kelp-clump', nx: 0.02, row: 1, sizeFrac: 0.125, yaw: 0.6, sway: 'bend' },
+  { kind: 'rock-outcrop', nx: 0.34, row: 1, sizeFrac: 0.095, yaw: -1.1, sway: 'none' },
+  { kind: 'sea-fan', nx: 0.62, row: 1, sizeFrac: 0.09, yaw: -0.2, sway: 'bend' },
+  { kind: 'staghorn-coral', nx: 0.8, row: 1, sizeFrac: 0.07, yaw: 0.9, sway: 'none' },
+  { kind: 'kelp-tall', nx: 0.95, row: 1, sizeFrac: 0.18, yaw: 1.0, sway: 'bend' },
 
-  { kind: 'boulder-cluster', nx: 0.05, depth: 0.1, scale: 1.25, yaw: 0.9, sway: 'none' },
-  { kind: 'brain-coral', nx: 0.18, depth: 0.12, scale: 0.95, yaw: -1.2, sway: 'none', yLift: 0.15 },
-  { kind: 'kelp-tall', nx: 0.32, depth: 0.08, scale: 1.55, yaw: -0.3, sway: 'bend' },
-  { kind: 'sea-fan', nx: 0.42, depth: 0.16, scale: 1.1, yaw: 0.5, sway: 'bend' },
-  { kind: 'anemone', nx: 0.12, depth: 0.09, scale: 0.75, yaw: 2.1, sway: 'pulse', yLift: 0.4 },
-  { kind: 'kelp-clump', nx: 0.58, depth: 0.13, scale: 1.3, yaw: -0.8, sway: 'bend' },
-  { kind: 'rock-outcrop', nx: 0.78, depth: 0.1, scale: 1.4, yaw: -0.5, sway: 'none' },
-  { kind: 'seagrass', nx: 0.68, depth: 0.15, scale: 1.05, yaw: 1.4, sway: 'bend' },
-  { kind: 'starfish', nx: 0.72, depth: 0.09, scale: 0.5, yaw: 0.6, sway: 'none', yLift: 0.6 },
-
-  // Midground
-  { kind: 'rock-outcrop', nx: -0.95, depth: 0.42, scale: 1.6, yaw: 1.2, sway: 'none' },
-  { kind: 'kelp-tall', nx: -0.72, depth: 0.38, scale: 1.7, yaw: -0.9, sway: 'bend' },
-  { kind: 'kelp-clump', nx: -0.35, depth: 0.45, scale: 1.35, yaw: 0.4, sway: 'bend' },
-  { kind: 'boulder-cluster', nx: -0.08, depth: 0.4, scale: 1.4, yaw: -1.4, sway: 'none' },
-  { kind: 'staghorn-coral', nx: 0.22, depth: 0.48, scale: 1.2, yaw: 0.8, sway: 'none' },
-  { kind: 'sea-fan', nx: 0.48, depth: 0.44, scale: 1.25, yaw: -0.2, sway: 'bend' },
-  { kind: 'kelp-tall', nx: 0.7, depth: 0.4, scale: 1.65, yaw: 1.0, sway: 'bend' },
-  { kind: 'seagrass', nx: 0.9, depth: 0.46, scale: 1.2, yaw: -0.5, sway: 'bend' },
-  { kind: 'brain-coral', nx: -0.5, depth: 0.5, scale: 1.05, yaw: 0.2, sway: 'none' },
-  { kind: 'anemone', nx: 0.35, depth: 0.42, scale: 0.9, yaw: -1.0, sway: 'pulse', yLift: 0.25 },
-
-  // Far / soft silhouettes
-  { kind: 'boulder-cluster', nx: -0.88, depth: 0.78, scale: 1.8, yaw: 0.3, sway: 'none' },
-  { kind: 'kelp-tall', nx: -0.4, depth: 0.82, scale: 1.9, yaw: -0.7, sway: 'bend' },
-  { kind: 'rock-outcrop', nx: 0.15, depth: 0.75, scale: 1.7, yaw: 1.5, sway: 'none' },
-  { kind: 'kelp-clump', nx: 0.55, depth: 0.85, scale: 1.5, yaw: 0.6, sway: 'bend' },
-  { kind: 'sea-fan', nx: 0.88, depth: 0.8, scale: 1.35, yaw: -1.1, sway: 'bend' },
-  { kind: 'staghorn-coral', nx: -0.15, depth: 0.88, scale: 1.3, yaw: 0.9, sway: 'none' },
+  // Near background row
+  { kind: 'rock-outcrop', nx: -0.86, row: 0, sizeFrac: 0.095, yaw: 0.4, sway: 'none' },
+  { kind: 'seagrass', nx: -0.72, row: 0, sizeFrac: 0.075, yaw: 1.4, sway: 'bend' },
+  { kind: 'kelp-tall', nx: -0.6, row: 0, sizeFrac: 0.19, yaw: 0.2, sway: 'bend' },
+  { kind: 'boulder-cluster', nx: -0.44, row: 0, sizeFrac: 0.07, yaw: -0.6, sway: 'none' },
+  { kind: 'staghorn-coral', nx: -0.3, row: 0, sizeFrac: 0.075, yaw: -0.4, sway: 'none' },
+  { kind: 'anemone', nx: -0.12, row: 0, sizeFrac: 0.05, yaw: 0.3, sway: 'pulse' },
+  { kind: 'brain-coral', nx: 0.06, row: 0, sizeFrac: 0.06, yaw: -1.2, sway: 'none' },
+  { kind: 'kelp-clump', nx: 0.24, row: 0, sizeFrac: 0.12, yaw: 1.1, sway: 'bend' },
+  { kind: 'sea-fan', nx: 0.42, row: 0, sizeFrac: 0.09, yaw: 0.5, sway: 'bend' },
+  { kind: 'starfish', nx: 0.56, row: 0, sizeFrac: 0.05, yaw: 1.8, sway: 'none' },
+  { kind: 'boulder-cluster', nx: 0.7, row: 0, sizeFrac: 0.08, yaw: 0.9, sway: 'none' },
+  { kind: 'kelp-tall', nx: 0.88, row: 0, sizeFrac: 0.175, yaw: -0.3, sway: 'bend' },
 ]
-
-function depthToZ(depth: number): number {
-  // Near (toward camera) → far (into scene)
-  return THREE.MathUtils.lerp(5.2, -7.5, depth)
-}
-
-function layerIndex(depth: number): number {
-  if (depth < 0.28) return 0
-  if (depth < 0.62) return 1
-  return 2
-}
 
 let shadowTexture: THREE.CanvasTexture | null = null
 
@@ -149,30 +134,27 @@ function getContactShadowTexture(): THREE.CanvasTexture {
   return shadowTexture
 }
 
-function makeContactShadow(radius: number): THREE.Mesh {
+function makeContactShadow(row: number): THREE.Mesh {
   const mat = new THREE.MeshBasicMaterial({
     map: getContactShadowTexture(),
     transparent: true,
     depthWrite: false,
-    opacity: 0.7,
+    opacity: row === 0 ? 0.55 : 0.35,
     fog: true,
   })
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(radius * 2, radius * 2), mat)
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat)
   mesh.rotation.x = -Math.PI / 2
   mesh.renderOrder = -1
-  mesh.frustumCulled = true
   return mesh
 }
 
 export class ReefDecor {
   readonly group = new THREE.Group()
-  private readonly layers: Layer[] = []
-  private readonly swayTargets: SwayTarget[] = []
+  private readonly rows: Row[] = []
   private readonly placed: PlacedDecor[] = []
-  private readonly templates = new Map<ReefKind, THREE.Object3D>()
+  private readonly templates = new Map<ReefKind, Template>()
   private readonly reducedMotion: boolean
   private disposed = false
-  private halfWidth: number = reefVisual.halfWidth
   private readonly parallax = new THREE.Vector2(0, 0)
   private readonly targetParallax = new THREE.Vector2(0, 0)
   private idlePhase = Math.random() * Math.PI * 2
@@ -181,20 +163,15 @@ export class ReefDecor {
   private readonly layoutCam = new THREE.PerspectiveCamera()
   private readonly _ndc = new THREE.Vector3()
   private readonly _dir = new THREE.Vector3()
-  private readonly _box = new THREE.Box3()
-  private readonly _size = new THREE.Vector3()
+  private readonly _camDir = new THREE.Vector3()
+  private readonly _point = new THREE.Vector3()
 
   constructor(reducedMotion: boolean) {
     this.reducedMotion = reducedMotion
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < reefVisual.rowZ.length; i++) {
       const g = new THREE.Group()
       this.group.add(g)
-      this.layers.push({
-        group: g,
-        factor: i === 0 ? 1 : i === 1 ? 0.45 : 0.18,
-        baseX: 0,
-        baseY: 0,
-      })
+      this.rows.push({ group: g, factor: reefVisual.rowParallax[i] ?? 0.05 })
     }
     void this.loadAll()
   }
@@ -214,14 +191,7 @@ export class ReefDecor {
             obj.frustumCulled = true
             this.harmonizeMaterial(obj)
           })
-          // Center XZ; leave Y as-authored — final grounding uses Box3 after place scale/rot
-          const box = new THREE.Box3().setFromObject(root)
-          const center = new THREE.Vector3()
-          box.getCenter(center)
-          root.position.x -= center.x
-          root.position.z -= center.z
-          root.position.y -= box.min.y
-          this.templates.set(kind, root)
+          this.templates.set(kind, normalizeTemplate(root))
         } catch (err) {
           console.warn(`Reef model failed to load (${kind}); skipping.`, err)
         }
@@ -230,7 +200,7 @@ export class ReefDecor {
     if (this.disposed) return
     this.populate()
     this.loaded = true
-    if (this.camera) this.relayout()
+    this.relayout()
   }
 
   private harmonizeMaterial(mesh: THREE.Mesh): void {
@@ -264,12 +234,86 @@ export class ReefDecor {
   }
 
   /**
-   * World Y of the viewport bottom edge at a given world Z, using a stable
-   * layout camera (base pose + current aspect/fov) so mouse/scroll don't move the shelf.
+   * Atmospheric perspective: pull the row toward the water fog colour and lift
+   * its blacks, so the far row sits flatter and bluer against the photo.
    */
-  private floorYAtWorldZ(worldZ: number): number {
-    if (!this.camera) return reefVisual.shelfY
+  private applyRowAtmosphere(model: THREE.Object3D, row: number): void {
+    const haze = new THREE.Color(palette.fog)
+    const hazeAmount = reefVisual.rowHaze[row] ?? 0.4
+    const lift = reefVisual.rowLift[row] ?? 0.1
+    model.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return
+      obj.renderOrder = -3 + row * -1
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material]
+      for (const m of mats) {
+        if ('color' in m && m.color instanceof THREE.Color) m.color.lerp(haze, hazeAmount)
+        if (m instanceof THREE.MeshStandardMaterial) {
+          m.emissive.copy(haze)
+          m.emissiveIntensity = lift
+          m.roughness = Math.min(1, m.roughness + 0.15)
+          m.metalness = 0
+          m.envMapIntensity = 0.4
+        }
+      }
+    })
+  }
 
+  private populate(): void {
+    for (const place of PLACEMENTS) {
+      const template = this.templates.get(place.kind)
+      if (!template) continue
+      const model = template.object.clone(true)
+      // Unique materials so per-row tint / disposal stay safe across clones
+      model.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return
+        obj.material = Array.isArray(obj.material)
+          ? obj.material.map((m) => m.clone())
+          : obj.material.clone()
+      })
+      this.applyRowAtmosphere(model, place.row)
+      model.rotation.y = place.yaw
+
+      const root = new THREE.Group()
+      root.add(model)
+
+      let shadow: THREE.Mesh | null = null
+      if (ROCK_KINDS.has(place.kind) || place.kind === 'brain-coral') {
+        shadow = makeContactShadow(place.row)
+        root.add(shadow)
+      }
+
+      this.rows[place.row]!.group.add(root)
+
+      const sway =
+        place.sway !== 'none' && !this.reducedMotion
+          ? {
+              object: model,
+              mode: place.sway,
+              phase: Math.random() * Math.PI * 2,
+              baseRotZ: model.rotation.z,
+              baseRotX: model.rotation.x,
+              baseScale: 1,
+            }
+          : null
+
+      this.placed.push({
+        place,
+        root,
+        model,
+        shadow,
+        sway,
+        footprint: template.footprint,
+        heightRatio: template.heightRatio,
+      })
+    }
+  }
+
+  /**
+   * Stable layout camera: the backdrop photo is fixed, so the reef must be laid
+   * out against the camera's base pose rather than its parallax/scroll offset.
+   */
+  private syncLayoutCamera(): THREE.PerspectiveCamera | null {
+    if (!this.camera) return null
     const layout = this.layoutCam
     layout.fov = this.camera.fov
     layout.aspect = this.camera.aspect
@@ -280,125 +324,63 @@ export class ReefDecor {
     layout.lookAt(0, camConfig.baseY - 0.5, -camConfig.lookAhead)
     layout.updateProjectionMatrix()
     layout.updateMatrixWorld(true)
+    return layout
+  }
 
-    // NDC y = -1 is the bottom edge of the viewport
-    this._ndc.set(0, -1, 0.5).unproject(layout)
+  /** World Y at depth `worldZ` that projects to `ndcY` on screen. */
+  private floorYAtWorldZ(layout: THREE.PerspectiveCamera, worldZ: number, ndcY: number): number {
+    this._ndc.set(0, ndcY, 0.5).unproject(layout)
     this._dir.copy(this._ndc).sub(layout.position)
-    if (Math.abs(this._dir.z) < 1e-6) return reefVisual.shelfY
+    if (Math.abs(this._dir.z) < 1e-6) return -11
     const t = (worldZ - layout.position.z) / this._dir.z
-    return layout.position.y + this._dir.y * t - FLOOR_BELOW_VIEW
-  }
-
-  private populate(): void {
-    for (const place of PLACEMENTS) {
-      const template = this.templates.get(place.kind)
-      if (!template) continue
-      const model = template.clone(true)
-      // Unique materials so tint/disposal stay safe across clones
-      model.traverse((obj) => {
-        if (!(obj instanceof THREE.Mesh)) return
-        if (Array.isArray(obj.material)) {
-          obj.material = obj.material.map((m) => m.clone())
-        } else {
-          obj.material = obj.material.clone()
-        }
-      })
-
-      const depthScale = THREE.MathUtils.lerp(1, 0.72, place.depth)
-      model.scale.setScalar(place.scale * depthScale)
-      model.rotation.y = place.yaw
-      model.position.set(0, 0, 0)
-      model.frustumCulled = true
-
-      const root = new THREE.Group()
-      root.add(model)
-
-      let shadow: THREE.Mesh | null = null
-      if (ROCK_KINDS.has(place.kind)) {
-        // Radius tuned after first layout via bbox; placeholder until groundToFloor
-        shadow = makeContactShadow(1.2 * place.scale * depthScale)
-        root.add(shadow)
-      }
-
-      const layer = this.layers[layerIndex(place.depth)]!
-      layer.group.add(root)
-
-      this.placed.push({ place, root, model, shadow })
-
-      if (place.sway !== 'none' && !this.reducedMotion) {
-        this.swayTargets.push({
-          object: model,
-          mode: place.sway,
-          phase: Math.random() * Math.PI * 2,
-          baseRotZ: model.rotation.z,
-          baseRotX: model.rotation.x,
-          baseScaleX: model.scale.x,
-          baseScaleZ: model.scale.z,
-        })
-      }
-    }
-
-    this.relayout()
-  }
-
-  /** Place each decor piece so its bbox min sits on the frustum floor (slightly sunk). */
-  private groundToFloor(entry: PlacedDecor): void {
-    const { place, root, model, shadow } = entry
-    const z = depthToZ(place.depth)
-    const x = place.nx * this.halfWidth
-    const floorY = this.floorYAtWorldZ(z)
-
-    // Reset model local Y before measuring
-    model.position.set(0, 0, 0)
-    root.position.set(x, floorY, z)
-    root.updateMatrixWorld(true)
-
-    this._box.setFromObject(model)
-    this._box.getSize(this._size)
-    const height = Math.max(this._size.y, 0.01)
-    const sink = height * FLOOR_SINK
-    // Lowest point → floorY - sink; optional yLift for pieces planted on rocks
-    model.position.y += floorY - sink - this._box.min.y + (place.yLift ?? 0)
-
-    if (shadow) {
-      const radius = Math.max(this._size.x, this._size.z) * 0.55
-      shadow.geometry.dispose()
-      shadow.geometry = new THREE.PlaneGeometry(radius * 2, radius * 2)
-      // Sit on the floor plane (root is at floorY); keep above sand to avoid z-fight
-      shadow.position.set(0, 0.02, 0)
-    }
-  }
-
-  private relayout(): void {
-    for (const entry of this.placed) {
-      this.groundToFloor(entry)
-    }
+    return layout.position.y + this._dir.y * t
   }
 
   /**
-   * Sync shelf width + frustum floor to the active camera.
-   * Call on init and whenever the viewport resizes.
+   * Re-derive every piece's world size and position from the current frustum.
+   * Apparent size stays a fixed fraction of the viewport height (which is
+   * aspect-independent), so 16:9 and portrait read the same; the horizontal
+   * spread follows the viewport width.
    */
-  setViewport(camera: THREE.PerspectiveCamera): void {
-    this.camera = camera
-    this.halfWidth = reefVisual.halfWidth * THREE.MathUtils.clamp(camera.aspect / 1.6, 0.75, 1.45)
-    // Keep layer X scale neutral — width is applied via halfWidth in groundToFloor
-    for (const layer of this.layers) {
-      layer.group.scale.x = 1
+  private relayout(): void {
+    const layout = this.syncLayoutCamera()
+    if (!layout) return
+
+    // One flat seafloor plane for both rows: anchored to the sand line of the
+    // backdrop at the near row, which puts the far row slightly higher on screen.
+    const floorY = this.floorYAtWorldZ(layout, reefVisual.rowZ[0]!, reefVisual.floorNdcY)
+    const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(layout.fov * 0.5))
+    layout.getWorldDirection(this._camDir)
+
+    for (const entry of this.placed) {
+      const { place, root, model, shadow } = entry
+      const z = reefVisual.rowZ[place.row]!
+      const dist = this._point.set(0, floorY, z).sub(layout.position).dot(this._camDir)
+      const viewHeight = 2 * tanHalfFov * Math.max(dist, 0.1)
+      const halfWidth = viewHeight * 0.5 * layout.aspect
+
+      const rowScale = place.row === 0 ? 1 : reefVisual.farRowScale
+      const size = place.sizeFrac * viewHeight * rowScale
+
+      root.position.set(place.nx * halfWidth * reefVisual.spread, floorY, z)
+      // Template's largest dimension is 1 with its base at y = 0
+      model.scale.setScalar(size)
+      model.position.y = -size * entry.heightRatio * reefVisual.floorSink
+
+      if (entry.sway) entry.sway.baseScale = size
+
+      if (shadow) {
+        const radius = entry.footprint * size * 0.62
+        shadow.scale.set(radius * 2, radius * 2, 1)
+        shadow.position.set(0, size * 0.004, 0)
+      }
     }
-    if (this.loaded) this.relayout()
   }
 
-  /** @deprecated Prefer setViewport(camera) so floor Y tracks the frustum. */
-  setAspect(aspect: number): void {
-    this.halfWidth = reefVisual.halfWidth * THREE.MathUtils.clamp(aspect / 1.6, 0.75, 1.45)
-    if (this.camera) {
-      this.camera.aspect = aspect
-      this.setViewport(this.camera)
-      return
-    }
-    if (!this.loaded) return
-    this.relayout()
+  /** Sync the reef layout to the active camera; call on init and on resize. */
+  setViewport(camera: THREE.PerspectiveCamera): void {
+    this.camera = camera
+    if (this.loaded) this.relayout()
   }
 
   setParallaxTarget(nx: number, ny: number): void {
@@ -420,27 +402,28 @@ export class ReefDecor {
       1 - Math.exp(-dt * 3.2),
     )
 
-    for (const layer of this.layers) {
-      // Reef layers shift horizontally only so they stay glued to the floor
-      layer.group.position.x = layer.baseX + this.parallax.x * 1.35 * layer.factor
-      layer.group.position.y = layer.baseY
+    for (const row of this.rows) {
+      // Distant scenery barely shifts; the school moves several times as much
+      row.group.position.x = this.parallax.x * PARALLAX_SPAN * row.factor
     }
 
     const amp = reefVisual.swayAmplitude
     const speed = reefVisual.swaySpeed
-    for (const t of this.swayTargets) {
+    for (const entry of this.placed) {
+      const t = entry.sway
+      if (!t) continue
       if (t.mode === 'bend') {
         const s = Math.sin(time * speed + t.phase)
         const c = Math.cos(time * speed * 0.85 + t.phase * 1.3)
-        // Rotate around base (model pivot grounded at floor) — no vertical translation
+        // Pivot is the grounded base, so bending never lifts the piece
         t.object.rotation.z = t.baseRotZ + s * amp
         t.object.rotation.x = t.baseRotX + c * amp * 0.35
       } else if (t.mode === 'pulse') {
         const s = Math.sin(time * 1.6 + t.phase)
         // Breathe in XZ only; never scale Y (avoids vertical bob)
         const p = 1 + s * reefVisual.anemonePulse
-        t.object.scale.x = t.baseScaleX * p
-        t.object.scale.z = t.baseScaleZ * p
+        t.object.scale.x = t.baseScale * p
+        t.object.scale.z = t.baseScale * p
         t.object.rotation.z = t.baseRotZ + s * amp * 0.4
       }
     }
@@ -462,7 +445,38 @@ export class ReefDecor {
       }
     })
     this.templates.clear()
-    this.swayTargets.length = 0
     this.placed.length = 0
+  }
+}
+
+/**
+ * Wrap a loaded GLB so its largest dimension is exactly 1 unit, it is centred
+ * in XZ and its base sits at y = 0. Placement can then set the wrapper's scale
+ * straight from the wanted apparent size instead of guessing at authored units.
+ * Normalizing on the largest dimension rather than height keeps flat pieces
+ * (starfish, sea fan) from blowing up sideways.
+ */
+function normalizeTemplate(root: THREE.Object3D): Template {
+  const box = new THREE.Box3().setFromObject(root)
+  const size = new THREE.Vector3()
+  box.getSize(size)
+  const unit = Math.max(size.x, size.y, size.z, 1e-4)
+  const inv = 1 / unit
+
+  // World point w maps to p + inv * (w − root.position) once the root is rescaled
+  const p0 = root.position
+  root.scale.multiplyScalar(inv)
+  root.position.set(
+    -inv * ((box.min.x + box.max.x) * 0.5 - p0.x),
+    -inv * (box.min.y - p0.y),
+    -inv * ((box.min.z + box.max.z) * 0.5 - p0.z),
+  )
+
+  const wrapper = new THREE.Group()
+  wrapper.add(root)
+  return {
+    object: wrapper,
+    footprint: Math.max(size.x, size.z) * inv,
+    heightRatio: size.y * inv,
   }
 }

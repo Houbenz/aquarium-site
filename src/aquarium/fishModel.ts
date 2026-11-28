@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { fishVisual } from './config'
+import { fishModelOrientation } from './fishOrientation'
 
 export type PreparedFishModel = {
   geometry: THREE.BufferGeometry
@@ -9,8 +10,8 @@ export type PreparedFishModel = {
 
 /**
  * Load the Sketchfab lowpoly fish, bake node transforms, center/scale/orient so
- * the head points along +X (matches FishSchool lookAt + rotateY(π/2)), and
- * return geometry + PBR material ready for InstancedMesh.
+ * the head points along +X and the dorsal along +Y (the basis FishSchool builds
+ * from velocity), and return geometry + PBR material ready for InstancedMesh.
  */
 export function loadFishModel(
   url = fishVisual.modelUrl,
@@ -43,8 +44,9 @@ function findFishMesh(root: THREE.Object3D): THREE.Mesh | null {
 }
 
 /**
- * After Sketchfab node bake the long axis is Z (head at −Z, tail at +Z) and
- * dorsal points toward −Y. Map to head +X, up +Y for the boids orientation.
+ * The Sketchfab node chain bakes out to identity, leaving the authored axes:
+ * long axis Z with the head at +Z and the caudal fin at −Z, dorsal fin at +Y.
+ * Map that to the renderer's canonical head +X, dorsal +Y, flank ±Z.
  */
 function normalizeFishGeometry(geometry: THREE.BufferGeometry): void {
   geometry.computeBoundingBox()
@@ -55,14 +57,7 @@ function normalizeFishGeometry(geometry: THREE.BufferGeometry): void {
   box.getCenter(center)
   geometry.translate(-center.x, -center.y, -center.z)
 
-  // old (−Z, −Y, −X) → new (X, Y, Z): head +X, dorsal +Y
-  const orient = new THREE.Matrix4().set(
-    0, 0, -1, 0,
-    0, -1, 0, 0,
-    -1, 0, 0, 0,
-    0, 0, 0, 1,
-  )
-  geometry.applyMatrix4(orient)
+  geometry.applyMatrix4(fishModelOrientation())
 
   geometry.computeBoundingBox()
   const sized = geometry.boundingBox
