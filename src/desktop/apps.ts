@@ -229,7 +229,7 @@ function renderWelcome(openApp: OpenAppFn): HTMLElement {
 function renderAbout(): HTMLElement {
   const root = el('div', 'doc-app')
   const pre = el('pre', 'doc-body')
-  pre.textContent = `About.txt — ${person.name}\n${'─'.repeat(40)}\n\n${person.about}\n\n— ${person.title}\n  ${person.location}\n\nCredits\n${'─'.repeat(40)}\nSmall 3D fish model by RBG_illustrations (CC BY 4.0)\nhttps://sketchfab.com/3d-models/lowpoly-fish-846b8fd265ce418787e10dcd98423c0e`
+  pre.textContent = `About.txt — ${person.name}\n${'─'.repeat(40)}\n\n${person.about}\n\n— ${person.title}\n  ${person.location}\n\nCredits\n${'─'.repeat(40)}\nSmall 3D fish model by RBG_illustrations (CC BY 4.0)\nhttps://sketchfab.com/3d-models/lowpoly-fish-846b8fd265ce418787e10dcd98423c0e\n\n3D icons from 3dicons.co by Vijay Verma (CC0 1.0)\nhttps://3dicons.co`
   root.append(pre)
   return root
 }
@@ -475,6 +475,22 @@ function renderCv(): HTMLElement {
   license.textContent = 'CC BY 4.0'
   credit.append(license)
   pre.append(credit)
+  const iconsCredit = el('p')
+  iconsCredit.append(document.createTextNode('3D icons from '))
+  const iconsSite = el('a')
+  iconsSite.href = 'https://3dicons.co'
+  iconsSite.target = '_blank'
+  iconsSite.rel = 'noopener noreferrer'
+  iconsSite.textContent = '3dicons.co'
+  iconsCredit.append(iconsSite)
+  iconsCredit.append(document.createTextNode(' by Vijay Verma — '))
+  const iconsLicense = el('a')
+  iconsLicense.href = 'https://creativecommons.org/publicdomain/zero/1.0/'
+  iconsLicense.target = '_blank'
+  iconsLicense.rel = 'noopener noreferrer'
+  iconsLicense.textContent = 'CC0 1.0'
+  iconsCredit.append(iconsLicense)
+  pre.append(iconsCredit)
   root.append(pre)
   return root
 }
@@ -539,7 +555,7 @@ export function titleFor(appId: AppId, meta?: Record<string, string>): string {
   return apps[appId].title
 }
 
-/** Resolve glass icon markup for an app (project windows use per-slug icons). */
+/** Resolve icon markup for an app (project windows use per-slug icons). */
 export function iconFor(appId: AppId, meta?: Record<string, string>, open = false): string {
   if (appId === 'project' && meta?.slug) return projectIcon(meta.slug)
   if (appId === 'projects' && open) return icons.projectsOpen

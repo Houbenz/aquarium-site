@@ -1,27 +1,28 @@
-/** Glass-style icons from with icons (MIT) — see LICENSE-withicons.txt */
+/**
+ * Desktop / app icons: 3D webp from 3dicons.co (CC0) — see src/assets/icons/3d/LICENSE-3dicons.txt
+ * Chrome-only glass SVGs (app-window) from withicons (MIT) — see LICENSE-withicons.txt
+ */
 
 import appWindowUrl from '../assets/icons/glass/app-window.svg'
-import briefcaseUrl from '../assets/icons/glass/briefcase.svg'
-import carUrl from '../assets/icons/glass/car.svg'
-import codeUrl from '../assets/icons/glass/code.svg'
-import fileCodeUrl from '../assets/icons/glass/file-code.svg'
-import fileTextUrl from '../assets/icons/glass/file-text.svg'
-import folderOpenUrl from '../assets/icons/glass/folder-open.svg'
-import folderUrl from '../assets/icons/glass/folder.svg'
-import gamepadUrl from '../assets/icons/glass/gamepad.svg'
-import graduationCapUrl from '../assets/icons/glass/graduation-cap.svg'
-import homeUrl from '../assets/icons/glass/home.svg'
-import keyboardUrl from '../assets/icons/glass/keyboard.svg'
-import mailUrl from '../assets/icons/glass/mail.svg'
-import scanTextUrl from '../assets/icons/glass/scan-text.svg'
-import searchUrl from '../assets/icons/glass/search.svg'
-import shoppingBagUrl from '../assets/icons/glass/shopping-bag.svg'
-import toolboxUrl from '../assets/icons/glass/toolbox.svg'
-import trophyUrl from '../assets/icons/glass/trophy.svg'
-import userUrl from '../assets/icons/glass/user.svg'
+import briefcaseUrl from '../assets/icons/3d/briefcase.webp'
+import carUrl from '../assets/icons/3d/car.webp'
+import clockUrl from '../assets/icons/3d/clock.webp'
+import educationUrl from '../assets/icons/3d/education.webp'
+import fileCodeUrl from '../assets/icons/3d/file-code.webp'
+import fileTextUrl from '../assets/icons/3d/file-text.webp'
+import folderUrl from '../assets/icons/3d/folder.webp'
+import gamepadUrl from '../assets/icons/3d/gamepad.webp'
+import homeUrl from '../assets/icons/3d/home.webp'
+import mailUrl from '../assets/icons/3d/mail.webp'
+import scanTextUrl from '../assets/icons/3d/scan-text.webp'
+import searchUrl from '../assets/icons/3d/search.webp'
+import shoppingBagUrl from '../assets/icons/3d/shopping-bag.webp'
+import toolboxUrl from '../assets/icons/3d/toolbox.webp'
+import trophyUrl from '../assets/icons/3d/trophy.webp'
+import userUrl from '../assets/icons/3d/user.webp'
 
 /**
- * Use <img> so each instance has its own SVG document (gradient ids stay unique).
+ * Use <img> so each instance has its own asset document.
  * alt="" — parents carry accessible names (aria-label / visible text).
  */
 function img(src: string): string {
@@ -33,16 +34,15 @@ export const iconUrls = {
   briefcase: briefcaseUrl,
   toolbox: toolboxUrl,
   folder: folderUrl,
-  folderOpen: folderOpenUrl,
-  graduationCap: graduationCapUrl,
+  folderOpen: folderUrl,
+  education: educationUrl,
   mail: mailUrl,
   fileText: fileTextUrl,
   fileCode: fileCodeUrl,
   search: searchUrl,
   appWindow: appWindowUrl,
   home: homeUrl,
-  keyboard: keyboardUrl,
-  code: codeUrl,
+  clock: clockUrl,
   gamepad: gamepadUrl,
   car: carUrl,
   shoppingBag: shoppingBagUrl,
@@ -56,15 +56,15 @@ export const icons = {
   career: img(briefcaseUrl),
   skills: img(toolboxUrl),
   projects: img(folderUrl),
-  projectsOpen: img(folderOpenUrl),
-  education: img(graduationCapUrl),
+  projectsOpen: img(folderUrl),
+  education: img(educationUrl),
   contact: img(mailUrl),
   cv: img(fileTextUrl),
   search: img(searchUrl),
   windows: img(appWindowUrl),
   welcome: img(homeUrl),
   file: img(fileCodeUrl),
-  shortcuts: img(keyboardUrl),
+  shortcuts: img(clockUrl),
 } as const
 
 export type IconName = keyof typeof icons
@@ -78,5 +78,5 @@ const projectIconBySlug: Record<string, string> = {
 }
 
 export function projectIcon(slug: string): string {
-  return img(projectIconBySlug[slug] ?? codeUrl)
+  return img(projectIconBySlug[slug] ?? fileCodeUrl)
 }

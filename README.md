@@ -79,7 +79,11 @@ Small 3D fish model by [RBG_illustrations](https://sketchfab.com/RBG_illustratio
 [Lowpoly Fish](https://sketchfab.com/3d-models/lowpoly-fish-846b8fd265ce418787e10dcd98423c0e) —
 licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
-Desktop and UI icons: [with icons](https://withicons.com/) Glass style —
+Desktop and UI icons: [3dicons.co](https://3dicons.co) by Vijay Verma —
+[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+(see `src/assets/icons/3d/LICENSE-3dicons.txt`).
+
+A few chrome-only glass SVGs (e.g. app-window) from [with icons](https://withicons.com/) —
 [MIT License](./LICENSE-withicons.txt).
 
 ## License

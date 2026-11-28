@@ -216,10 +216,6 @@ button {
   flex-shrink: 0;
 }
 
-.menu-dropdown-item .glass-icon {
-  filter: drop-shadow(0 2px 4px rgba(0, 10, 20, 0.35));
-}
-
 .menu-dropdown-item:hover,
 .context-item:hover,
 .palette-item.active,
@@ -305,6 +301,32 @@ button {
   text-align: right;
 }
 
+/* 3D / glass icons — teal underwater glow */
+.glass-icon {
+  display: block;
+  object-fit: contain;
+  filter:
+    saturate(0.92)
+    drop-shadow(0 6px 10px rgba(0, 30, 50, 0.45))
+    drop-shadow(0 0 10px rgba(80, 220, 230, 0.25));
+  transition:
+    transform 0.2s ease,
+    filter 0.2s ease;
+}
+
+.desktop-icon:hover .desktop-icon-glyph .glass-icon,
+.desktop-icon:focus-visible .desktop-icon-glyph .glass-icon,
+.file-card:hover .glass-icon,
+.menu-dropdown-item:hover .glass-icon,
+.palette-item:hover .glass-icon,
+.palette-item.active .glass-icon {
+  transform: translateY(-3px) scale(1.05);
+  filter:
+    saturate(0.95)
+    drop-shadow(0 10px 16px rgba(0, 30, 50, 0.55))
+    drop-shadow(0 0 16px rgba(80, 220, 230, 0.45));
+}
+
 /* —— Desktop —— */
 
 .desktop-area {
@@ -358,20 +380,8 @@ button {
 }
 
 .desktop-icon-glyph .glass-icon {
-  width: 58px;
-  height: 58px;
-  filter: drop-shadow(0 8px 14px rgba(0, 12, 28, 0.5));
-  transition:
-    transform 0.2s ease,
-    filter 0.2s ease;
-}
-
-.desktop-icon:hover .desktop-icon-glyph .glass-icon,
-.desktop-icon:focus-visible .desktop-icon-glyph .glass-icon {
-  transform: translateY(-3px) scale(1.05);
-  filter:
-    drop-shadow(0 12px 20px rgba(0, 16, 36, 0.55))
-    drop-shadow(0 0 14px rgba(130, 210, 255, 0.28));
+  width: 64px;
+  height: 64px;
 }
 
 .desktop-icon-label {
@@ -937,7 +947,6 @@ button {
 .file-card .glass-icon {
   width: 28px;
   height: 28px;
-  filter: drop-shadow(0 3px 6px rgba(0, 10, 20, 0.4));
 }
 
 .file-name {
