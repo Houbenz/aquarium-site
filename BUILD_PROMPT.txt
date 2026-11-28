@@ -1,0 +1,10 @@
+﻿Build a beautiful, polished single-page website in this folder whose background is a living underwater scene with fish swimming, inspired by the swimming-fish background on Blue Marine Foundation's "The Sea We Breathe" (https://www.bluemarinefoundation.com/the-sea-we-breathe/journeys/sustainable-fisheries/?section=2). Recreate the feel; do not copy their assets or code.
+
+Requirements:
+- Fluid, smooth animation: fish swimming naturally (schooling/flocking, gentle tail/body wave motion), deep-blue water with depth fog and gradient, subtle caustics or light rays from the surface, drifting particles/plankton. Slight parallax reacting to mouse and scroll.
+- Use Vite + TypeScript + three.js. Fish can be procedural geometry with a vertex-shader swim animation, or free-licensed glTF models (credit the license in the README). Use instancing for performance.
+- A few content sections overlaid on the background with elegant typography so it reads like a real, well-designed site.
+- Smooth on desktop, graceful on mobile (fewer fish), respects prefers-reduced-motion.
+- README explaining how to run it and how to tweak fish count/colors.
+
+Install dependencies and make sure `npm run build` succeeds with no TypeScript errors. Do not start a long-running dev server. At the end, summarize what you built and the file structure.

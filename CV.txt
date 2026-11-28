@@ -1,0 +1,107 @@
+Coordonnées
+hocine.benzagouta@gmail.com
+                                  Hocine BENZAGOUTA
+                                  Senior Software Engineer
+www.linkedin.com/in/hocine-       Paris, Île-de-France, France
+benzagouta-50b092171 (LinkedIn)
+
+                                  Expérience
+Principales compétences
+Software Industry                 SmartKeyword
+Software Design                   Senior Software Engineer
+Software Development              septembre 2022 - Present (4 ans 3 mois)
+                                  Ville de Paris, Île-de-France, France
+
+                                  • Led the design and development of new projects, as well as ongoing
+                                  maintenance of the company’s SaaS platform.
+                                  • Diagnosed and resolved complex issues in existing solutions, continuously
+                                  improving performance and stability.
+                                  • Applied advanced knowledge of Kubernetes for deployment, scaling, and
+                                  system optimization.
+                                  • Primarily focused on front-end development using Vue 3, ensuring
+                                  responsive and maintainable UI components.
+                                  • Contributed to back-end services mainly built with Java (Spring Boot), while
+                                  also working on projects using Python and Flask and Ruby on Rails as well,
+                                  where needed.
+                                  • Significantly enhanced the company’s Business Intelligence system by
+                                  designing a custom query language using ANTLR, streamlining data access
+                                  and analysis.
+
+
+                                  SmartKeyword
+                                  Software Engineer
+                                  février 2022 - juillet 2022 (6 mois)
+                                  Ville de Paris, Île-de-France, France
+
+                                  • Creation and maintenance of the web application screens used by the
+                                  company and its clients (Ruby on Rails, VueJS).
+                                  • Utilization of APIs provided by the back-end.
+                                  • Adherence to UX best practices during screen implementation.
+                                  • Development of APIs in compliance with JSON:API specifications (Ruby on
+                                  Rails).
+                                  • Use of CI/CD pipelines for delivering application updates (Git, GitHub,
+                                  Docker, Kubernetes, Jenkins).
+                                  • Adoption of an agile methodology by setting short-term goals (2-week
+                                  sprints).
+
+
+                                                                     Page 1 of 3
+Freelance
+Software Engineer
+juillet 2018 - février 2022 (3 ans 8 mois)
+Constantine Algérie
+
+• Development of Android and iOS applications utilizing the Flutter framework.
+• Construction of back-end APIs using the Laravel framework.
+• Management of databases through MySQL.
+
+
+Notable Applications developed:
+
+
+• Life Simulator: A mobile game simulating real-world scenarios.
+• Win Your Car: An app designed for interactive car-winning/give aways.
+• MkShop: An e-commerce platform for women’s clothing.
+• Text Capture OCR: An application for extracting text via optical character
+recognition.
+• USM Annaba Club Official App: The official mobile app for the USM Annaba
+sports club.
+
+
+ITM Studya
+Technical Trainer
+septembre 2020 - septembre 2021 (1 an 1 mois)
+Constantine, Algérie
+
+Delivered on-site technical training to groups of approximately 8 university
+students, specializing in Java, Object-Oriented Programming (OOP), and
+Android development using the Android SDK. Designed and facilitated
+interactive courses that covered core concepts, best practices, and hands-
+on application development. Tailored content to diverse skill levels, ensuring
+clear understanding of complex technical topics. Empowered students to
+gain practical skills, contributing to their academic and professional growth in
+software development.
+
+
+
+
+Formation
+Université de Franche-Comté
+Master's degree, Ingénierie Systèmes et Logiciels · (septembre 2021 - août
+2022)
+
+
+Abdelhamid Mehri Constantine 2 University
+Master's degree, Computer Software Engineering · (2018 - 2021)
+
+
+                                    Page 2 of 3
+Abdelhamid Mehri Constantine 2 University
+Software engineer Bachelor degree , Computer Software
+Engineering · (2016 - 2018)
+
+
+
+
+                                Page 3 of 3
+
