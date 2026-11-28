@@ -1,3 +1,4 @@
+import { basePath } from '../assetUrl'
 import {
   career,
   education,
@@ -574,8 +575,20 @@ function renderShortcuts(): HTMLElement {
   return root
 }
 
+/** Drop Vite's base so routes stay base-agnostic when hosted under a sub-path. */
+function stripBase(pathname: string): string {
+  if (!basePath) return pathname
+  if (pathname === basePath) return '/'
+  return pathname.startsWith(`${basePath}/`) ? pathname.slice(basePath.length) : pathname
+}
+
+/** Turn an in-app route into a browser URL under Vite's base. */
+export function urlForRoute(path: string): string {
+  return `${basePath}${path || '/'}`
+}
+
 export function resolveRoute(pathname: string): { appId: AppId; meta?: Record<string, string> } | null {
-  const path = pathname.replace(/\/+$/, '') || '/'
+  const path = stripBase(pathname).replace(/\/+$/, '') || '/'
   if (path === '/' || path === '') return { appId: 'welcome' }
   if (path === '/about') return { appId: 'about' }
   if (path === '/career') return { appId: 'career' }

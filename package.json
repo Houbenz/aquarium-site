@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "tsc && vite build && node scripts/spa-fallback.mjs",
     "preview": "vite preview",
     "verify:aquarium": "node --experimental-strip-types scripts/verify-fish-orientation.ts && node --experimental-strip-types scripts/verify-reef-layout.ts && node --experimental-strip-types --import ./scripts/ts-resolve.mjs scripts/verify-fish-shader.ts && node --experimental-strip-types --import ./scripts/ts-resolve.mjs scripts/verify-fish-school.ts && node --experimental-strip-types --import ./scripts/ts-resolve.mjs scripts/verify-fish-migration.ts"
   },

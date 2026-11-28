@@ -18,6 +18,7 @@ import {
   resolveRoute,
   routeFor,
   titleFor,
+  urlForRoute,
 } from './apps'
 import { iconUrls, icons } from './icons'
 
@@ -594,7 +595,7 @@ export class Desktop {
 
   private setUrl(path: string, mode: 'push' | 'replace'): void {
     if (this.suppressRoute) return
-    const url = path || '/'
+    const url = urlForRoute(path)
     if (mode === 'push') history.pushState({ path: url }, '', url)
     else history.replaceState({ path: url }, '', url)
   }

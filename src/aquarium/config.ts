@@ -1,5 +1,7 @@
 /** Tweak fish count, palette, and motion here — see README. */
 
+import { assetUrl } from '../assetUrl.ts'
+
 export const palette = {
   waterDeep: 0x021a2e,
   waterMid: 0x0a3d5c,
@@ -32,7 +34,7 @@ export const fishCounts = {
 
 /** Visual tuning for the instanced glTF fish (and procedural stand-in). */
 export const fishVisual = {
-  modelUrl: '/models/fish/scene.gltf',
+  modelUrl: assetUrl('models/fish/scene.gltf'),
   /** Nose-to-tail length in world units before per-instance scale. */
   targetLength: 1.15,
   /** Base scale per school — size is consistent inside one school. */
@@ -69,7 +71,7 @@ export const fishVisual = {
  * animation — the body wave in fishShader.ts is its only motion.
  */
 export const coralFishVisual = {
-  modelUrl: '/models/coral-fish/scene.gltf',
+  modelUrl: assetUrl('models/coral-fish/scene.gltf'),
   /** Share of schools made of coral fish (the rest are the default fish). */
   schoolChance: 1 / 3,
   /** [min, max] fish — coral fish travel in small groups. */
@@ -250,7 +252,7 @@ export const camera = {
  * public/bg/seafloor.webp, always behind `schoolDepth.back`.
  */
 export const reefVisual = {
-  basePath: '/models/reef',
+  basePath: assetUrl('models/reef'),
   /** Soft multiply toward palette.reefTint (0 = texture only). */
   tintStrength: 0.28,
   swayAmplitude: 0.045,
