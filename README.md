@@ -103,6 +103,10 @@ Small 3D fish model by [RBG_illustrations](https://sketchfab.com/RBG_illustratio
 [Lowpoly Fish](https://sketchfab.com/3d-models/lowpoly-fish-846b8fd265ce418787e10dcd98423c0e) —
 licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
+Second fish species (`public/models/coral-fish/`): coral fish by [polyplant3d](https://sketchfab.com/polyplant3d) on
+[Sketchfab](https://sketchfab.com/3d-models/coral-fish-ea8d002da75a4dd09658b962722279c5) —
+licensed under [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/).
+
 Reef scenery models (`public/models/reef/*.glb`): [Coral Reef and Underwater Scenery](https://3dassets.dev/packs/underwater-reef-worlds) pack from [3dassets.dev](https://3dassets.dev) —
 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
 

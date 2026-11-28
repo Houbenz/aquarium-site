@@ -96,6 +96,47 @@ const FRAGMENT_FADE = /* glsl */ `
 }
 `
 
+/**
+ * Luminance cutout for a baseColor texture that has no alpha channel: the black
+ * area outside the UV island becomes alpha 0 and is dropped by alphaTest, so the
+ * border can never bleed onto a silhouette. The window is deliberately tiny, so
+ * the dark (but not black) flanks of the fish itself stay opaque.
+ */
+export type FishCutoutUniforms = {
+  uCutoutLow: { value: number }
+  uCutoutHigh: { value: number }
+}
+
+const FRAGMENT_CUTOUT_DECLARATIONS = /* glsl */ `
+uniform float uCutoutLow;
+uniform float uCutoutHigh;
+`
+
+const FRAGMENT_CUTOUT = /* glsl */ `
+{
+  float texLum = max(max(diffuseColor.r, diffuseColor.g), diffuseColor.b);
+  diffuseColor.a *= smoothstep(uCutoutLow, uCutoutHigh, texLum);
+}
+`
+
+export function injectFishCutout(
+  shader: ShaderPatchTarget,
+  uniforms: FishCutoutUniforms,
+): void {
+  shader.uniforms.uCutoutLow = uniforms.uCutoutLow
+  shader.uniforms.uCutoutHigh = uniforms.uCutoutHigh
+
+  let frag = shader.fragmentShader
+  frag = replaceOnce(frag, '#include <common>', `#include <common>${FRAGMENT_CUTOUT_DECLARATIONS}`)
+  // Right before <alphatest_fragment>, with the map already folded into diffuseColor
+  frag = replaceOnce(
+    frag,
+    '#include <alphamap_fragment>',
+    `#include <alphamap_fragment>${FRAGMENT_CUTOUT}`,
+  )
+  shader.fragmentShader = frag
+}
+
 export function injectFishShader(shader: ShaderPatchTarget, uniforms: FishShaderUniforms): void {
   shader.uniforms.uTime = uniforms.uTime
   shader.uniforms.uSwimAmp = uniforms.uSwimAmp

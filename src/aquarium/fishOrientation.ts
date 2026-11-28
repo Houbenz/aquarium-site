@@ -11,6 +11,14 @@ import * as THREE from 'three'
 export const FISH_MODEL_HEAD_AXIS = new THREE.Vector3(0, 0, 1)
 export const FISH_MODEL_DORSAL_AXIS = new THREE.Vector3(0, 1, 0)
 
+/**
+ * Native axes of public/models/coral-fish/scene.gltf. Its two Sketchfab node
+ * rotations cancel out, leaving the authored axes: long axis X with the face at
+ * −X (the low-U end of the UV island) and the dorsal fin at +Y.
+ */
+export const CORAL_FISH_MODEL_HEAD_AXIS = new THREE.Vector3(-1, 0, 0)
+export const CORAL_FISH_MODEL_DORSAL_AXIS = new THREE.Vector3(0, 1, 0)
+
 /** Largest body pitch in radians; keeps the velocity basis away from vertical. */
 export const FISH_MAX_PITCH = 0.6
 /** Largest bank angle in radians. */
@@ -38,9 +46,12 @@ export function makeFishBasis(): FishBasis {
  * Built from an orthonormal basis and transposed, so it is a pure rotation
  * (determinant +1) and never mirrors the mesh.
  */
-export function fishModelOrientation(): THREE.Matrix4 {
-  const head = FISH_MODEL_HEAD_AXIS.clone().normalize()
-  const dorsal = FISH_MODEL_DORSAL_AXIS.clone().normalize()
+export function fishModelOrientation(
+  headAxis = FISH_MODEL_HEAD_AXIS,
+  dorsalAxis = FISH_MODEL_DORSAL_AXIS,
+): THREE.Matrix4 {
+  const head = headAxis.clone().normalize()
+  const dorsal = dorsalAxis.clone().normalize()
   const flank = new THREE.Vector3().crossVectors(head, dorsal)
   return new THREE.Matrix4().makeBasis(head, dorsal, flank).transpose()
 }

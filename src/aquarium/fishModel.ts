@@ -1,35 +1,74 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { fishVisual } from './config'
-import { fishModelOrientation } from './fishOrientation'
+import { coralFishVisual, fishVisual } from './config'
+import {
+  CORAL_FISH_MODEL_DORSAL_AXIS,
+  CORAL_FISH_MODEL_HEAD_AXIS,
+  FISH_MODEL_DORSAL_AXIS,
+  FISH_MODEL_HEAD_AXIS,
+  fishModelOrientation,
+} from './fishOrientation'
 
 export type PreparedFishModel = {
   geometry: THREE.BufferGeometry
   material: THREE.MeshStandardMaterial
 }
 
+type SpeciesModel = {
+  url: string
+  headAxis: THREE.Vector3
+  dorsalAxis: THREE.Vector3
+  roughness: number
+  metalness: number
+  /** Luminance cutout threshold, or 0 for species whose texture has no border. */
+  alphaTest: number
+}
+
 /**
- * Load the Sketchfab lowpoly fish, bake node transforms, center/scale/orient so
- * the head points along +X and the dorsal along +Y (the basis FishSchool builds
- * from velocity), and return geometry + PBR material ready for InstancedMesh.
+ * Load a Sketchfab fish, bake node transforms, center/scale/orient so the head
+ * points along +X and the dorsal along +Y (the basis FishSchool builds from
+ * velocity), and return geometry + PBR material ready for InstancedMesh.
  */
-export function loadFishModel(
-  url = fishVisual.modelUrl,
+export function loadFishModel(url = fishVisual.modelUrl): Promise<PreparedFishModel> {
+  return loadSpecies({
+    url,
+    headAxis: FISH_MODEL_HEAD_AXIS,
+    dorsalAxis: FISH_MODEL_DORSAL_AXIS,
+    roughness: fishVisual.roughness,
+    metalness: fishVisual.metalness,
+    alphaTest: 0,
+  })
+}
+
+/** Second species — flat coral fish, normalised to the same length as the first. */
+export function loadCoralFishModel(
+  url = coralFishVisual.modelUrl,
 ): Promise<PreparedFishModel> {
+  return loadSpecies({
+    url,
+    headAxis: CORAL_FISH_MODEL_HEAD_AXIS,
+    dorsalAxis: CORAL_FISH_MODEL_DORSAL_AXIS,
+    roughness: coralFishVisual.roughness,
+    metalness: coralFishVisual.metalness,
+    alphaTest: coralFishVisual.alphaTest,
+  })
+}
+
+function loadSpecies(species: SpeciesModel): Promise<PreparedFishModel> {
   const loader = new GLTFLoader()
-  return loader.loadAsync(url).then((gltf) => {
+  return loader.loadAsync(species.url).then((gltf) => {
     const source = findFishMesh(gltf.scene)
     if (!source) {
-      throw new Error('Fish glTF contains no mesh')
+      throw new Error(`Fish glTF contains no mesh: ${species.url}`)
     }
 
     gltf.scene.updateMatrixWorld(true)
 
     const geometry = source.geometry.clone()
     geometry.applyMatrix4(source.matrixWorld)
-    normalizeFishGeometry(geometry)
+    normalizeFishGeometry(geometry, species)
 
-    const material = buildFishMaterial(source.material)
+    const material = buildFishMaterial(source.material, species)
     return { geometry, material }
   })
 }
@@ -44,11 +83,14 @@ function findFishMesh(root: THREE.Object3D): THREE.Mesh | null {
 }
 
 /**
- * The Sketchfab node chain bakes out to identity, leaving the authored axes:
- * long axis Z with the head at +Z and the caudal fin at −Z, dorsal fin at +Y.
- * Map that to the renderer's canonical head +X, dorsal +Y, flank ±Z.
+ * Map the authored axes (see fishOrientation.ts for each species) to the
+ * renderer's canonical head +X, dorsal +Y, flank ±Z, then normalise the
+ * nose-to-tail length so every species reads at the same on-screen size.
  */
-function normalizeFishGeometry(geometry: THREE.BufferGeometry): void {
+function normalizeFishGeometry(
+  geometry: THREE.BufferGeometry,
+  species: SpeciesModel,
+): void {
   geometry.computeBoundingBox()
   const box = geometry.boundingBox
   if (!box) throw new Error('Fish geometry has no bounding box')
@@ -57,7 +99,7 @@ function normalizeFishGeometry(geometry: THREE.BufferGeometry): void {
   box.getCenter(center)
   geometry.translate(-center.x, -center.y, -center.z)
 
-  geometry.applyMatrix4(fishModelOrientation())
+  geometry.applyMatrix4(fishModelOrientation(species.headAxis, species.dorsalAxis))
 
   geometry.computeBoundingBox()
   const sized = geometry.boundingBox
@@ -104,6 +146,7 @@ function applySwimPhaseAttribute(geometry: THREE.BufferGeometry): void {
 
 function buildFishMaterial(
   source: THREE.Material | THREE.Material[],
+  species: SpeciesModel,
 ): THREE.MeshStandardMaterial {
   const src = Array.isArray(source) ? source[0] : source
   const base =
@@ -116,14 +159,18 @@ function buildFishMaterial(
     base.map.needsUpdate = true
   }
 
-  base.metalness = fishVisual.metalness
-  base.roughness = fishVisual.roughness
+  base.metalness = species.metalness
+  base.roughness = species.roughness
   base.side = THREE.DoubleSide
   base.flatShading = false
   base.fog = true
   // instanceColor multiplies into diffuse; keep base white so tints read cleanly
   base.color.set(0xffffff)
   base.vertexColors = false
+
+  // Cutout species: the shader turns near-black texels into alpha 0 (see
+  // injectFishCutout), and alphaTest discards them before they are lit.
+  if (species.alphaTest > 0) base.alphaTest = species.alphaTest
 
   // Slight env response so caustic / key light catch the flanks
   base.envMapIntensity = 0.85

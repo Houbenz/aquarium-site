@@ -81,8 +81,8 @@ export class Aquarium {
     const count = resolveFishCount(this.isMobile, this.reducedMotion)
     this.school = new FishSchool(count, this.reducedMotion)
     this.school.setViewport(this.camera)
-    this.scene.add(this.school.mesh)
-    this.fishParallaxBase.copy(this.school.mesh.position)
+    this.scene.add(this.school.group)
+    this.fishParallaxBase.copy(this.school.group.position)
 
     this.onResize = this.onResize.bind(this)
     this.onPointerMove = this.onPointerMove.bind(this)
@@ -235,7 +235,7 @@ export class Aquarium {
 
     // Mid-depth fish shift with reef parallax (less than near reef, more than far)
     const fp = this.reef.getFishParallax()
-    this.school.mesh.position.set(
+    this.school.group.position.set(
       this.fishParallaxBase.x + fp.x * 0.7,
       this.fishParallaxBase.y + fp.y * 0.35,
       this.fishParallaxBase.z,

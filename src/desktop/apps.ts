@@ -231,7 +231,7 @@ function renderWelcome(openApp: OpenAppFn): HTMLElement {
 function renderAbout(): HTMLElement {
   const root = el('div', 'doc-app')
   const pre = el('pre', 'doc-body')
-  pre.textContent = `About.txt — ${person.name}\n${'─'.repeat(40)}\n\n${person.about}\n\n— ${person.title}\n  ${person.location}\n\nCredits\n${'─'.repeat(40)}\nSmall 3D fish model by RBG_illustrations (CC BY 4.0)\nhttps://sketchfab.com/3d-models/lowpoly-fish-846b8fd265ce418787e10dcd98423c0e\n\nReef models: Coral Reef and Underwater Scenery pack from 3dassets.dev (CC0 1.0)\nhttps://3dassets.dev/packs/underwater-reef-worlds\n\nSeafloor photo by Jess Loiterton on Pexels (Pexels License)\nhttps://www.pexels.com/photo/clear-blue-ocean-underwater-5231680/\n\n3D icons from 3dicons.co by Vijay Verma (CC0 1.0)\nhttps://3dicons.co`
+  pre.textContent = `About.txt — ${person.name}\n${'─'.repeat(40)}\n\n${person.about}\n\n— ${person.title}\n  ${person.location}\n\nCredits\n${'─'.repeat(40)}\nSmall 3D fish model by RBG_illustrations (CC BY 4.0)\nhttps://sketchfab.com/3d-models/lowpoly-fish-846b8fd265ce418787e10dcd98423c0e\n\ncoral fish by polyplant3d (Sketchfab), CC-BY-4.0\nhttps://sketchfab.com/3d-models/coral-fish-ea8d002da75a4dd09658b962722279c5\n\nReef models: Coral Reef and Underwater Scenery pack from 3dassets.dev (CC0 1.0)\nhttps://3dassets.dev/packs/underwater-reef-worlds\n\nSeafloor photo by Jess Loiterton on Pexels (Pexels License)\nhttps://www.pexels.com/photo/clear-blue-ocean-underwater-5231680/\n\n3D icons from 3dicons.co by Vijay Verma (CC0 1.0)\nhttps://3dicons.co`
   root.append(pre)
   return root
 }
@@ -477,6 +477,29 @@ function renderCv(): HTMLElement {
   license.textContent = 'CC BY 4.0'
   credit.append(license)
   pre.append(credit)
+
+  const coralCredit = el('p')
+  const coralModel = el('a')
+  coralModel.href = 'https://sketchfab.com/3d-models/coral-fish-ea8d002da75a4dd09658b962722279c5'
+  coralModel.target = '_blank'
+  coralModel.rel = 'noopener noreferrer'
+  coralModel.textContent = 'coral fish'
+  coralCredit.append(coralModel)
+  coralCredit.append(document.createTextNode(' by '))
+  const coralAuthor = el('a')
+  coralAuthor.href = 'https://sketchfab.com/polyplant3d'
+  coralAuthor.target = '_blank'
+  coralAuthor.rel = 'noopener noreferrer'
+  coralAuthor.textContent = 'polyplant3d'
+  coralCredit.append(coralAuthor)
+  coralCredit.append(document.createTextNode(' (Sketchfab) — '))
+  const coralLicense = el('a')
+  coralLicense.href = 'https://creativecommons.org/licenses/by/4.0/'
+  coralLicense.target = '_blank'
+  coralLicense.rel = 'noopener noreferrer'
+  coralLicense.textContent = 'CC-BY-4.0'
+  coralCredit.append(coralLicense)
+  pre.append(coralCredit)
 
   const reefCredit = el('p')
   reefCredit.append(document.createTextNode('Reef models: '))

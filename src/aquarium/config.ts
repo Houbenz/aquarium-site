@@ -63,6 +63,39 @@ export const fishVisual = {
   loadStagger: 0.55,
 } as const
 
+/**
+ * Second species: the flat, angelfish-like "coral fish" (CC-BY-4.0, polyplant3d).
+ * Its glTF is authored with the head at −X and the dorsal at +Y, and carries no
+ * animation — the body wave in fishShader.ts is its only motion.
+ */
+export const coralFishVisual = {
+  modelUrl: '/models/coral-fish/scene.gltf',
+  /** Share of schools made of coral fish (the rest are the default fish). */
+  schoolChance: 1 / 3,
+  /** [min, max] fish — coral fish travel in small groups. */
+  count: [3, 6],
+  /** Travel speed relative to a default school at the same depth. */
+  speedScale: 0.85,
+  /**
+   * Overall size next to the default fish. Both are normalised to the same
+   * nose-to-tail length, so this only trims the taller silhouette a little.
+   */
+  scale: 0.9,
+  /** Body-bend amplitude as a fraction of the default fish's swim wave. */
+  swayAmplitude: 0.5,
+  /** Body-bend rate as a fraction of the default tail beat. */
+  beatScale: 0.6,
+  roughness: 0.5,
+  metalness: 0.02,
+  /**
+   * The baseColor PNG has no alpha channel, so the cutout is driven by
+   * luminance: only the pure-black area outside the UV island is discarded.
+   */
+  cutoutLow: 0.012,
+  cutoutHigh: 0.05,
+  alphaTest: 0.25,
+} as const
+
 export const aquariumBounds = {
   x: 22,
   y: 14,

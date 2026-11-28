@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import {
   camera as camConfig,
+  coralFishVisual,
   fishCounts,
   fishVisual,
   flock,
@@ -20,8 +21,8 @@ import {
   resolveFishHeading,
   wrapAngle,
 } from './fishOrientation'
-import { loadFishModel } from './fishModel'
-import { createFishShaderUniforms, injectFishShader } from './fishShader'
+import { loadCoralFishModel, loadFishModel } from './fishModel'
+import { createFishShaderUniforms, injectFishCutout, injectFishShader } from './fishShader'
 
 const proceduralVertexShader = /* glsl */ `
   attribute float aPhase;
@@ -90,6 +91,8 @@ type Boid = {
  */
 type School = {
   active: boolean
+  /** Index into FishSchool's species slots — a school is never mixed. */
+  species: number
   /** Fish currently assigned to this school. */
   members: number
   /** Leader position the fish steer their slots from. */
@@ -128,6 +131,26 @@ type SwimUniforms = {
   uTime: { value: number }
   uSwimAmp: { value: number }
 }
+
+/**
+ * One species: its own InstancedMesh over the same simulation. Every fish has an
+ * instance in every mesh; the ones belonging to another species are collapsed to
+ * HIDDEN_SCALE instead of being skipped, which keeps each instance matrix
+ * well-formed (heading, dorsal and position all readable) while nothing of it
+ * covers a pixel.
+ */
+type SpeciesSlot = {
+  mesh: THREE.InstancedMesh
+  material: THREE.Material
+  uniforms: SwimUniforms | null
+  /** Size multiplier of this species' geometry (procedural stand-in is smaller). */
+  scaleMul: number
+  /** Body-bend rate relative to fishVisual.tailBeatHz. */
+  beatScale: number
+}
+
+/** Sub-pixel scale used to park an instance that belongs to another species. */
+const HIDDEN_SCALE = 1e-4
 
 /** Fade state machine: ramping in, fully visible, or ramping out to recycling. */
 const PHASE_IN = 0
@@ -176,7 +199,9 @@ export type FishLifecycleListener = (
 ) => void
 
 export class FishSchool {
-  readonly mesh: THREE.InstancedMesh
+  /** Holds one InstancedMesh per species; parallax moves the whole group. */
+  readonly group = new THREE.Group()
+  private readonly species: SpeciesSlot[] = []
   private readonly boids: Boid[] = []
   private readonly schools: School[] = []
   /** School slot per fish, or NO_SCHOOL while parked in the pool. */
@@ -222,12 +247,10 @@ export class FishSchool {
   private readonly _dirB = new THREE.Vector3()
   private readonly desired = new THREE.Vector3()
   private readonly steer = new THREE.Vector3()
-  private material: THREE.Material
-  private swimUniforms: SwimUniforms | null = null
   private readonly colorAttr: THREE.InstancedBufferAttribute
-  private swimPhaseAttr: THREE.InstancedBufferAttribute
-  private swimAmpAttr: THREE.InstancedBufferAttribute
-  private fadeAttr: THREE.InstancedBufferAttribute
+  private readonly swimPhaseAttr: THREE.InstancedBufferAttribute
+  private readonly swimAmpAttr: THREE.InstancedBufferAttribute
+  private readonly fadeAttr: THREE.InstancedBufferAttribute
   private reducedMotion: boolean
   private activeCount: number
   /** Requested instance count; `activeCount` follows it once fades finish. */
@@ -238,9 +261,6 @@ export class FishSchool {
   private attractRadius = 0
   private attractRepel = false
   private disposed = false
-  private pbrMaterial: THREE.MeshStandardMaterial | null = null
-  /** Procedural body is ~3.7 units long; shrink it until the unit-length glTF lands. */
-  private scaleMul = 0.32
   /** Frustum, kept as the raw terms so edges can be solved at any depth. */
   private tanHalfFov = Math.tan(THREE.MathUtils.degToRad(27.5))
   private aspect = 16 / 9
@@ -330,18 +350,18 @@ export class FishSchool {
       vertexColors: true,
       transparent: true,
     })
-    this.material = proceduralMat
-    this.swimUniforms = {
-      uTime: proceduralMat.uniforms.uTime,
-      uSwimAmp: proceduralMat.uniforms.uSwimAmp,
-    }
-
-    this.mesh = new THREE.InstancedMesh(geometry, this.material, count)
-    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
-    this.mesh.frustumCulled = false
-    this.mesh.count = count
-    // Drawn after the reef rows so the school always reads as the nearer layer
-    this.mesh.renderOrder = 1
+    const mesh = this.makeSpeciesMesh(geometry, proceduralMat, count)
+    this.species.push({
+      mesh,
+      material: proceduralMat,
+      uniforms: {
+        uTime: proceduralMat.uniforms.uTime,
+        uSwimAmp: proceduralMat.uniforms.uSwimAmp,
+      },
+      // Procedural body is ~3.7 units long; shrink it until the glTF lands
+      scaleMul: 0.32,
+      beatScale: 1,
+    })
 
     const colors = new Float32Array(count * 3)
 
@@ -370,7 +390,7 @@ export class FishSchool {
         1 / (fishVisual.fadeOutSeconds * fadeScale * THREE.MathUtils.lerp(0.85, 1.15, Math.random()))
 
       this.sizeFactor[i] = Math.random()
-      this.scales[i] = fishVisual.scaleMin * this.scaleMul
+      this.scales[i] = fishVisual.scaleMin * this.species[0].scaleMul
 
       const hex = palette.fish[i % palette.fish.length]
       const c = new THREE.Color(hex)
@@ -387,30 +407,48 @@ export class FishSchool {
     }
 
     this.colorAttr = new THREE.InstancedBufferAttribute(colors, 3)
-    this.mesh.geometry.setAttribute('instanceColorAttr', this.colorAttr)
-    this.swimPhaseAttr = this.bindInstanced(geometry, 'aSwimPhase', this.swimPhaseArr)
-    this.swimAmpAttr = this.bindInstanced(geometry, 'aSwimAmp', this.swimAmpArr)
-    this.fadeAttr = this.bindInstanced(geometry, 'aFade', this.fadeArr)
+    this.swimPhaseAttr = makeInstancedAttr(this.swimPhaseArr)
+    this.swimAmpAttr = makeInstancedAttr(this.swimAmpArr)
+    this.fadeAttr = makeInstancedAttr(this.fadeArr)
+    this.bindInstanced(geometry)
     this.mesh.instanceMatrix.needsUpdate = true
 
     void this.tryUpgradeToGltf()
+    void this.tryAddCoralSpecies()
   }
 
-  private bindInstanced(
+  /** The first species' mesh — the default fish. */
+  get mesh(): THREE.InstancedMesh {
+    return this.species[0].mesh
+  }
+
+  private makeSpeciesMesh(
     geometry: THREE.BufferGeometry,
-    name: string,
-    array: Float32Array,
-  ): THREE.InstancedBufferAttribute {
-    const attr = new THREE.InstancedBufferAttribute(array, 1)
-    attr.setUsage(THREE.DynamicDrawUsage)
-    geometry.setAttribute(name, attr)
-    return attr
+    material: THREE.Material,
+    count: number,
+  ): THREE.InstancedMesh {
+    const mesh = new THREE.InstancedMesh(geometry, material, count)
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+    mesh.frustumCulled = false
+    mesh.count = Math.min(count, this.activeCount)
+    // Drawn after the reef rows so the school always reads as the nearer layer
+    mesh.renderOrder = 1
+    this.group.add(mesh)
+    return mesh
+  }
+
+  /** Every species draws the same per-instance arrays, so the buffers are shared. */
+  private bindInstanced(geometry: THREE.BufferGeometry): void {
+    geometry.setAttribute('instanceColorAttr', this.colorAttr)
+    geometry.setAttribute('aSwimPhase', this.swimPhaseAttr)
+    geometry.setAttribute('aSwimAmp', this.swimAmpAttr)
+    geometry.setAttribute('aFade', this.fadeAttr)
   }
 
   /** Size is consistent within a school: school base × a few percent of jitter. */
   private resolveScale(i: number, s: School): number {
     const jitter = 1 + (this.sizeFactor[i] - 0.5) * fishVisual.sizeJitter
-    return s.baseScale * jitter * this.scaleMul
+    return s.baseScale * jitter * this.species[s.species].scaleMul
   }
 
   private randomizeSlot(i: number, radius: number): void {
@@ -434,17 +472,82 @@ export class FishSchool {
     }
   }
 
+  /**
+   * Adds the coral fish as a second species once its glTF resolves. Until then
+   * `spawnSchool` only has one species to choose from, so nothing is held back.
+   */
+  private async tryAddCoralSpecies(): Promise<void> {
+    try {
+      const prepared = await loadCoralFishModel()
+      if (this.disposed) {
+        prepared.geometry.dispose()
+        prepared.material.dispose()
+        return
+      }
+      this.addCoralSpecies(prepared.geometry, prepared.material)
+    } catch (err) {
+      console.warn('Coral fish glTF failed to load; keeping a single species.', err)
+    }
+  }
+
+  private addCoralSpecies(
+    geometry: THREE.BufferGeometry,
+    material: THREE.MeshStandardMaterial,
+  ): void {
+    this.bindInstanced(geometry)
+
+    const uniforms = createFishShaderUniforms(this.reducedMotion)
+    // No animation in the model: the body bend is the only thing that keeps the
+    // coral fish from looking rigid, so it is gentler but always on.
+    uniforms.uSwimAmp.value *= coralFishVisual.swayAmplitude
+    const cutout = {
+      uCutoutLow: { value: coralFishVisual.cutoutLow },
+      uCutoutHigh: { value: coralFishVisual.cutoutHigh },
+    }
+
+    material.transparent = true
+    material.depthWrite = true
+    material.onBeforeCompile = (shader) => {
+      injectFishShader(shader, uniforms)
+      injectFishCutout(shader, cutout)
+    }
+    material.customProgramCacheKey = () => 'coralFishSwim_v1'
+    material.needsUpdate = true
+
+    const count = this.boids.length
+    const mesh = this.makeSpeciesMesh(geometry, material, count)
+    this.species.push({
+      mesh,
+      material,
+      uniforms,
+      scaleMul: coralFishVisual.scale,
+      beatScale: coralFishVisual.beatScale,
+    })
+
+    for (let i = 0; i < count; i++) {
+      mesh.setColorAt(i, this.instanceTint(i))
+      // Seeds every instance matrix; without this the new mesh would draw a
+      // stack of unit-scale fish at the origin on its first frame.
+      this.writeInstance(i, this.boids[i])
+    }
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+    mesh.instanceMatrix.needsUpdate = true
+  }
+
+  private instanceTint(i: number): THREE.Color {
+    return new THREE.Color(this.colorAttr.getX(i), this.colorAttr.getY(i), this.colorAttr.getZ(i))
+  }
+
   private applyGltfModel(
     geometry: THREE.BufferGeometry,
     material: THREE.MeshStandardMaterial,
   ): void {
-    const oldGeo = this.mesh.geometry
-    const oldMat = this.material
+    const slot = this.species[0]
+    const oldGeo = slot.mesh.geometry
+    const oldMat = slot.material
 
     const count = this.boids.length
-    this.swimPhaseAttr = this.bindInstanced(geometry, 'aSwimPhase', this.swimPhaseArr)
-    this.swimAmpAttr = this.bindInstanced(geometry, 'aSwimAmp', this.swimAmpArr)
-    this.fadeAttr = this.bindInstanced(geometry, 'aFade', this.fadeArr)
+    this.bindInstanced(geometry)
 
     const uniforms = createFishShaderUniforms(this.reducedMotion)
 
@@ -459,28 +562,22 @@ export class FishSchool {
     material.customProgramCacheKey = () => 'gltfFishSwim_v2'
     material.needsUpdate = true
 
-    this.mesh.geometry = geometry
-    this.mesh.material = material
-    this.material = material
-    this.pbrMaterial = material
-    this.swimUniforms = uniforms
+    slot.mesh.geometry = geometry
+    slot.mesh.material = material
+    slot.material = material
+    slot.uniforms = uniforms
 
     // glTF is already targetLength units long — drop the procedural scale mul
-    this.scaleMul = 1
+    slot.scaleMul = 1
     for (let i = 0; i < count; i++) {
       const id = this.schoolOf[i]
       this.scales[i] =
-        id === NO_SCHOOL ? fishVisual.scaleMin * this.scaleMul : this.resolveScale(i, this.schools[id])
-      const c = new THREE.Color(
-        this.colorAttr.getX(i),
-        this.colorAttr.getY(i),
-        this.colorAttr.getZ(i),
-      )
-      this.mesh.setColorAt(i, c)
+        id === NO_SCHOOL ? fishVisual.scaleMin * slot.scaleMul : this.resolveScale(i, this.schools[id])
+      slot.mesh.setColorAt(i, this.instanceTint(i))
       this.writeInstance(i, this.boids[i])
     }
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true
-    this.mesh.instanceMatrix.needsUpdate = true
+    if (slot.mesh.instanceColor) slot.mesh.instanceColor.needsUpdate = true
+    slot.mesh.instanceMatrix.needsUpdate = true
 
     if (this.holdForModel) {
       // Still invisible: release the hold and let the first school swim in as glTF
@@ -592,8 +689,12 @@ export class FishSchool {
     }
     if (next > this.activeCount) {
       this.activeCount = next
-      this.mesh.count = next
+      this.applyMeshCount()
     }
+  }
+
+  private applyMeshCount(): void {
+    for (const slot of this.species) slot.mesh.count = this.activeCount
   }
 
   setUpdateStride(stride: number): void {
@@ -607,8 +708,8 @@ export class FishSchool {
   }
 
   update(dt: number, time: number, depthBias: number): void {
-    if (this.swimUniforms) {
-      this.swimUniforms.uTime.value = time
+    for (const slot of this.species) {
+      if (slot.uniforms) slot.uniforms.uTime.value = time
     }
     const n = this.activeCount
     const speedScale = this.reducedMotion ? 0.45 : 1
@@ -646,7 +747,7 @@ export class FishSchool {
       if (b.position.x > this.schoolMaxX[id]) this.schoolMaxX[id] = b.position.x
     }
 
-    this.mesh.instanceMatrix.needsUpdate = true
+    for (const slot of this.species) slot.mesh.instanceMatrix.needsUpdate = true
     this.swimPhaseAttr.needsUpdate = true
     this.swimAmpAttr.needsUpdate = true
     this.fadeAttr.needsUpdate = true
@@ -661,7 +762,7 @@ export class FishSchool {
       if (this.fade[i] > 0) return
     }
     this.activeCount = this.pendingCount
-    this.mesh.count = this.activeCount
+    this.applyMeshCount()
   }
 
   /**
@@ -781,22 +882,33 @@ export class FishSchool {
     }
     if (slot < 0) return false
 
+    // Single-species school: roughly one in three is coral fish, once loaded
+    const species =
+      this.species.length > 1 && Math.random() < coralFishVisual.schoolChance ? 1 : 0
+    const coral = species === 1
+
     const limit = Math.min(this.activeCount, this.pendingCount)
     let free = 0
     for (let i = 0; i < limit; i++) if (this.schoolOf[i] === NO_SCHOOL) free++
-    const minSize = Math.min(schoolSizes.minCount, limit)
+    // Coral fish travel in small groups, below the usual school floor
+    const minSize = Math.min(coral ? coralFishVisual.count[0] : schoolSizes.minCount, limit)
     if (free < minSize) return false
 
     const cls = schoolSizes.classes[this.pickSizeClass()]
-    const want = Math.round(
-      THREE.MathUtils.lerp(cls.count[0], cls.count[1], Math.random()) * this.sizeScale,
-    )
+    const want = coral
+      ? Math.round(
+          THREE.MathUtils.lerp(coralFishVisual.count[0], coralFishVisual.count[1], Math.random()),
+        )
+      : Math.round(
+          THREE.MathUtils.lerp(cls.count[0], cls.count[1], Math.random()) * this.sizeScale,
+        )
     const size = Math.min(Math.max(want, minSize), free)
 
     const s = this.schools[slot]
     const nearness = THREE.MathUtils.lerp(cls.depth[0], cls.depth[1], Math.random())
 
     s.active = true
+    s.species = species
     s.members = 0
     s.forceEnd = false
     s.depth = THREE.MathUtils.lerp(schoolDepth.back + 2.5, schoolDepth.nearest, nearness)
@@ -804,8 +916,9 @@ export class FishSchool {
     s.baseScale = THREE.MathUtils.lerp(fishVisual.scaleMin, fishVisual.scaleMax, nearness)
     // Nearer schools cross faster, farther ones linger — parallax by depth
     s.crossSeconds =
-      THREE.MathUtils.lerp(schoolPath.crossSecondsFar, schoolPath.crossSecondsNear, nearness) *
-      (1 + (Math.random() - 0.5) * 2 * schoolPath.speedJitter)
+      (THREE.MathUtils.lerp(schoolPath.crossSecondsFar, schoolPath.crossSecondsNear, nearness) *
+        (1 + (Math.random() - 0.5) * 2 * schoolPath.speedJitter)) /
+      (coral ? coralFishVisual.speedScale : 1)
     // Provisional until the cloud is drawn and its real extent is known
     s.frontReach = SLOT_X_REACH * s.radius
     s.rearReach = s.frontReach
@@ -1021,7 +1134,7 @@ export class FishSchool {
     const s = this.schools[this.schoolOf[i]]
     const cruise = s.speed * speedScale * flock.cruiseRel * this.speedMul[i]
     const ratio = THREE.MathUtils.clamp(this.boids[i].velocity.length() / Math.max(cruise, 0.001), 0.25, 1.8)
-    const hz = fishVisual.tailBeatHz * (0.55 + 0.55 * ratio)
+    const hz = fishVisual.tailBeatHz * (0.55 + 0.55 * ratio) * this.species[s.species].beatScale
     this.swimPhaseArr[i] = (this.swimPhaseArr[i] + hz * Math.PI * 2 * dt) % (Math.PI * 2)
     this.swimAmpArr[i] += (ratio - this.swimAmpArr[i]) * (1 - Math.exp(-dt * 3))
   }
@@ -1158,10 +1271,19 @@ export class FishSchool {
     const basis = fishBasisFromHeading(heading, this.roll[i], this.basis)
     const ramp = fishVisual.fadeScale + (1 - fishVisual.fadeScale) * this.fadeArr[i]
     const s = this.scales[i] * ramp
-    this._matrix.makeBasis(basis.x, basis.y, basis.z)
-    this._matrix.scale(this._scale.setScalar(s))
-    this._matrix.setPosition(b.position)
-    this.mesh.setMatrixAt(i, this._matrix)
+    const mine = this.speciesOf(i)
+    for (let k = 0; k < this.species.length; k++) {
+      this._matrix.makeBasis(basis.x, basis.y, basis.z)
+      this._matrix.scale(this._scale.setScalar(k === mine ? s : s * HIDDEN_SCALE))
+      this._matrix.setPosition(b.position)
+      this.species[k].mesh.setMatrixAt(i, this._matrix)
+    }
+  }
+
+  /** Species of a fish — its school's, or the default one while it is parked. */
+  private speciesOf(i: number): number {
+    const id = this.schoolOf[i]
+    return id === NO_SCHOOL ? 0 : this.schools[id].species
   }
 
   private applyAttractor(b: Boid, acc: THREE.Vector3): void {
@@ -1322,17 +1444,25 @@ export class FishSchool {
 
   dispose(): void {
     this.disposed = true
-    this.mesh.geometry.dispose()
-    disposeMaterial(this.material)
-    if (this.pbrMaterial && this.pbrMaterial !== this.material) {
-      disposeMaterial(this.pbrMaterial)
+    for (const slot of this.species) {
+      slot.mesh.geometry.dispose()
+      disposeMaterial(slot.material)
+      this.group.remove(slot.mesh)
     }
+    this.species.length = 0
   }
+}
+
+function makeInstancedAttr(array: Float32Array): THREE.InstancedBufferAttribute {
+  const attr = new THREE.InstancedBufferAttribute(array, 1)
+  attr.setUsage(THREE.DynamicDrawUsage)
+  return attr
 }
 
 function createIdleSchool(): School {
   return {
     active: false,
+    species: 0,
     members: 0,
     target: new THREE.Vector3(),
     x: 0,
