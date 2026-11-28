@@ -600,18 +600,14 @@ export class Desktop {
   }
 
   private syncFromLocation(isFirst: boolean): void {
-    const path = location.pathname + (location.search || '')
     const resolved = resolveRoute(location.pathname)
-    if (!resolved) {
-      if (isFirst) this.openApp('welcome', undefined, 'replace')
-      return
-    }
-    if (resolved.appId === 'welcome') {
-      this.openApp('welcome', undefined, 'replace')
+    if (!resolved || resolved.appId === 'welcome') {
+      // On phones the home route stays on the icon grid; Welcome is one tap away.
+      if (this.isMobile) return
+      if (resolved || isFirst) this.openApp('welcome', undefined, 'replace')
       return
     }
     this.openApp(resolved.appId, resolved.meta, 'replace')
-    void path
   }
 
   private renderWindows(windows: readonly WindowState[], focusedId: string | null): void {
@@ -1189,12 +1185,6 @@ export class Desktop {
         run: () => this.openApp(id, undefined, 'push'),
       }))
       items.push({
-        label: 'Welcome',
-        hint: 'App',
-        icon: iconFor('welcome'),
-        run: () => this.openApp('welcome', undefined, 'push'),
-      })
-      items.push({
         label: 'Keyboard shortcuts',
         hint: 'Help',
         icon: iconFor('shortcuts'),
@@ -1351,7 +1341,7 @@ export class Desktop {
     menu.className = 'start-menu menu-dropdown'
     menu.style.left = '8px'
     menu.style.top = `${MENU_BAR_HEIGHT + 4}px`
-    for (const id of ['welcome', ...desktopIconOrder] as AppId[]) {
+    for (const id of desktopIconOrder) {
       const btn = document.createElement('button')
       btn.type = 'button'
       btn.className = 'menu-dropdown-item'

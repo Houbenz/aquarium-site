@@ -18,7 +18,8 @@ export const apps: Record<Exclude<AppId, 'project'>, AppDefinition> & { project:
     documentTitle: `${person.name} — Desktop`,
     defaultSize: { w: 480, h: 360 },
     minSize: { w: 320, h: 280 },
-    desktopIcon: false,
+    desktopIcon: true,
+    iconLabel: 'Welcome',
     menuGroup: 'view',
   },
   about: {
@@ -135,6 +136,7 @@ export const apps: Record<Exclude<AppId, 'project'>, AppDefinition> & { project:
 }
 
 export const desktopIconOrder: AppId[] = [
+  'welcome',
   'about',
   'career',
   'skills',
