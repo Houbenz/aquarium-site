@@ -7,7 +7,7 @@ import {
   skillGroups,
 } from '../content/portfolio'
 import type { AppDefinition, AppId } from '../wm/types'
-import { icons } from './icons'
+import { icons, projectIcon } from './icons'
 
 export const apps: Record<Exclude<AppId, 'project'>, AppDefinition> & { project: AppDefinition } = {
   welcome: {
@@ -301,7 +301,7 @@ function renderProjects(openApp: OpenAppFn): HTMLElement {
   for (const p of projects) {
     const btn = el('button', 'file-card')
     btn.type = 'button'
-    btn.innerHTML = `${icons.file}<span class="file-name">${p.name}</span><span class="file-blurb">${p.blurb}</span>`
+    btn.innerHTML = `${projectIcon(p.slug)}<span class="file-name">${p.name}</span><span class="file-blurb">${p.blurb}</span>`
     btn.addEventListener('click', () => openApp('project', { slug: p.slug }))
     grid.append(btn)
   }
@@ -537,6 +537,13 @@ export function titleFor(appId: AppId, meta?: Record<string, string>): string {
     return findProject(meta.slug)?.name ?? apps.project.title
   }
   return apps[appId].title
+}
+
+/** Resolve glass icon markup for an app (project windows use per-slug icons). */
+export function iconFor(appId: AppId, meta?: Record<string, string>, open = false): string {
+  if (appId === 'project' && meta?.slug) return projectIcon(meta.slug)
+  if (appId === 'projects' && open) return icons.projectsOpen
+  return apps[appId].icon
 }
 
 /** Apps that share one explorer window (folder → child navigates in place). */

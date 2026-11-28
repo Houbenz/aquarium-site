@@ -79,6 +79,9 @@ Small 3D fish model by [RBG_illustrations](https://sketchfab.com/RBG_illustratio
 [Lowpoly Fish](https://sketchfab.com/3d-models/lowpoly-fish-846b8fd265ce418787e10dcd98423c0e) —
 licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
+Desktop and UI icons: [with icons](https://withicons.com/) Glass style —
+[MIT License](./LICENSE-withicons.txt).
+
 ## License
 
 Portfolio content © Hocine Benzagouta. Aquarium engine, procedural fallback fish, and site code are original to this project. Third-party assets are credited above.

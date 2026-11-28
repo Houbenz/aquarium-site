@@ -12,13 +12,14 @@ import {
   canNavigateInPlace,
   desktopIconOrder,
   documentTitleFor,
+  iconFor,
   isFolderFamily,
   renderAppContent,
   resolveRoute,
   routeFor,
   titleFor,
 } from './apps'
-import { icons } from './icons'
+import { iconUrls, icons } from './icons'
 
 const MOBILE_MQ = '(max-width: 767px)'
 const REDUCED_MQ = '(prefers-reduced-motion: reduce)'
@@ -135,7 +136,7 @@ export class Desktop {
         const item = document.createElement('button')
         item.type = 'button'
         item.className = 'menu-dropdown-item'
-        item.textContent = apps[id].title
+        item.innerHTML = `${iconFor(id)}<span>${apps[id].title}</span>`
         item.addEventListener('click', () => {
           this.openApp(id, undefined, 'push')
           dropdown.hidden = true
@@ -222,7 +223,7 @@ export class Desktop {
   private renderIcons(): void {
     this.iconLayer.replaceChildren()
     const startY = 16
-    const gap = 88
+    const gap = 96
     desktopIconOrder.forEach((appId, i) => {
       const def = apps[appId]
       if (!def.desktopIcon) return
@@ -231,7 +232,20 @@ export class Desktop {
       btn.className = 'desktop-icon'
       btn.setAttribute('role', 'listitem')
       btn.dataset.appId = appId
-      btn.innerHTML = `<span class="desktop-icon-glyph">${def.icon}</span><span class="desktop-icon-label">${def.iconLabel ?? def.title}</span>`
+      const label = def.iconLabel ?? def.title
+      btn.setAttribute('aria-label', label)
+      btn.innerHTML = `<span class="desktop-icon-glyph" aria-hidden="true">${iconFor(appId)}</span><span class="desktop-icon-label">${label}</span>`
+
+      if (appId === 'projects') {
+        const glyph = btn.querySelector<HTMLImageElement>('.desktop-icon-glyph img')
+        const setOpen = (open: boolean) => {
+          if (glyph) glyph.src = open ? iconUrls.folderOpen : iconUrls.folder
+        }
+        btn.addEventListener('pointerenter', () => setOpen(true))
+        btn.addEventListener('pointerleave', () => setOpen(false))
+        btn.addEventListener('focus', () => setOpen(true))
+        btn.addEventListener('blur', () => setOpen(false))
+      }
 
       const saved = this.iconPositions.get(appId)
       if (!this.isMobile && saved) {
@@ -472,7 +486,7 @@ export class Desktop {
     if (!body) return
     renderAppContent(appId, body, (id, m) => this.openFromWindow(windowId, id, m), meta)
     const icon = el.querySelector('.window-title-icon')
-    if (icon) icon.innerHTML = apps[appId].icon
+    if (icon) icon.innerHTML = iconFor(appId, meta, appId === 'projects')
   }
 
   private syncWindowNavBack(windowId: string): void {
@@ -645,7 +659,7 @@ export class Desktop {
         <button type="button" class="tl maximize" aria-label="Maximize" title="Maximize"></button>
       </div>
       <button type="button" class="window-nav-back" aria-label="Back" title="Back" hidden>${NAV_BACK_SVG}</button>
-      <div class="window-title"><span class="window-title-icon">${apps[win.appId].icon}</span><span class="window-title-text"></span></div>
+      <div class="window-title"><span class="window-title-icon">${iconFor(win.appId, win.meta, win.appId === 'projects')}</span><span class="window-title-text"></span></div>
       <div class="window-titlebar-spacer"></div>
     `
 
@@ -718,7 +732,7 @@ export class Desktop {
     const titleText = el.querySelector('.window-title-text')
     if (titleText) titleText.textContent = win.title
     const icon = el.querySelector('.window-title-icon')
-    if (icon) icon.innerHTML = apps[win.appId].icon
+    if (icon) icon.innerHTML = iconFor(win.appId, win.meta, win.appId === 'projects')
     el.setAttribute('aria-label', win.title)
     this.syncWindowNavBack(win.id)
   }
@@ -868,7 +882,7 @@ export class Desktop {
       btn.className = 'tray-item' + (win.minimized ? ' minimized' : '')
       btn.title = win.title
       btn.setAttribute('aria-label', win.minimized ? `Restore ${win.title}` : `Focus ${win.title}`)
-      btn.innerHTML = apps[win.appId].icon
+      btn.innerHTML = iconFor(win.appId, win.meta, win.appId === 'projects')
       btn.addEventListener('click', () => {
         if (win.minimized) this.wm.restore(win.id, this.bounds())
         else this.wm.focus(win.id)
@@ -1166,27 +1180,31 @@ export class Desktop {
     list.className = 'palette-list'
     list.setAttribute('role', 'listbox')
 
-    type Item = { label: string; hint: string; run: () => void }
+    type Item = { label: string; hint: string; icon: string; run: () => void }
     const allItems = (): Item[] => {
       const items: Item[] = desktopIconOrder.map((id) => ({
         label: apps[id].iconLabel ?? apps[id].title,
         hint: 'App',
+        icon: iconFor(id),
         run: () => this.openApp(id, undefined, 'push'),
       }))
       items.push({
         label: 'Welcome',
         hint: 'App',
+        icon: iconFor('welcome'),
         run: () => this.openApp('welcome', undefined, 'push'),
       })
       items.push({
         label: 'Keyboard shortcuts',
         hint: 'Help',
+        icon: iconFor('shortcuts'),
         run: () => this.openApp('shortcuts', undefined, 'push'),
       })
       for (const r of careerRoles) {
         items.push({
           label: `${r.role} @ ${r.company}`,
           hint: 'Career',
+          icon: iconFor('career'),
           run: () => {
             this.openApp('career', undefined, 'push')
             requestAnimationFrame(() => {
@@ -1200,6 +1218,7 @@ export class Desktop {
           items.push({
             label: s,
             hint: 'Skill',
+            icon: iconFor('skills'),
             run: () => {
               this.openApp('skills', undefined, 'push')
               requestAnimationFrame(() => {
@@ -1214,6 +1233,7 @@ export class Desktop {
         items.push({
           label: p.name,
           hint: 'Project',
+          icon: iconFor('project', { slug: p.slug }),
           run: () => this.openApp('project', { slug: p.slug }, 'push'),
         })
       }
@@ -1230,7 +1250,7 @@ export class Desktop {
         li.className = 'palette-item' + (i === active ? ' active' : '')
         li.setAttribute('role', 'option')
         li.setAttribute('aria-selected', String(i === active))
-        li.innerHTML = `<span>${item.label}</span><span class="palette-hint">${item.hint}</span>`
+        li.innerHTML = `<span class="palette-label">${item.icon}<span>${item.label}</span></span><span class="palette-hint">${item.hint}</span>`
         li.addEventListener('click', () => {
           item.run()
           this.closePalette()
@@ -1335,7 +1355,7 @@ export class Desktop {
       const btn = document.createElement('button')
       btn.type = 'button'
       btn.className = 'menu-dropdown-item'
-      btn.innerHTML = `${apps[id].icon}<span>${apps[id].iconLabel ?? apps[id].title}</span>`
+      btn.innerHTML = `${iconFor(id)}<span>${apps[id].iconLabel ?? apps[id].title}</span>`
       btn.addEventListener('click', () => {
         this.openApp(id, undefined, 'push')
         menu.remove()
@@ -1367,7 +1387,8 @@ export class Desktop {
         const btn = document.createElement('button')
         btn.type = 'button'
         btn.className = 'menu-dropdown-item'
-        btn.textContent = win.minimized ? `${win.title} (minimized)` : win.title
+        const label = win.minimized ? `${win.title} (minimized)` : win.title
+        btn.innerHTML = `${iconFor(win.appId, win.meta, win.appId === 'projects')}<span>${label}</span>`
         btn.addEventListener('click', () => {
           if (win.minimized) this.wm.restore(win.id, this.bounds())
           else this.wm.focus(win.id)
