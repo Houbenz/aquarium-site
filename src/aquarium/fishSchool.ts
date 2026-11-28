@@ -149,6 +149,8 @@ type SpeciesSlot = {
   beatScale: number
   /** Yaw cone around the travel axis, in radians. */
   maxYaw: number
+  /** Per-geometry copies of the swim/fade arrays. Three uploads by attribute identity. */
+  dynamicAttrs: THREE.InstancedBufferAttribute[]
 }
 
 /** Sub-pixel scale used to park an instance that belongs to another species. */
@@ -285,10 +287,8 @@ export class FishSchool {
   private readonly _dirB = new THREE.Vector3()
   private readonly desired = new THREE.Vector3()
   private readonly steer = new THREE.Vector3()
-  private readonly colorAttr: THREE.InstancedBufferAttribute
-  private readonly swimPhaseAttr: THREE.InstancedBufferAttribute
-  private readonly swimAmpAttr: THREE.InstancedBufferAttribute
-  private readonly fadeAttr: THREE.InstancedBufferAttribute
+  /** Per-fish tint, shared by every species' color attribute. */
+  private colors!: Float32Array
   private reducedMotion: boolean
   private activeCount: number
   /** Requested instance count; `activeCount` follows it once fades finish. */
@@ -402,6 +402,7 @@ export class FishSchool {
       scaleMul: 0.32,
       beatScale: 1,
       maxYaw: schoolPath.maxYaw,
+      dynamicAttrs: [],
     })
 
     const colors = new Float32Array(count * 3)
@@ -447,11 +448,8 @@ export class FishSchool {
       this.park(i)
     }
 
-    this.colorAttr = new THREE.InstancedBufferAttribute(colors, 3)
-    this.swimPhaseAttr = makeInstancedAttr(this.swimPhaseArr)
-    this.swimAmpAttr = makeInstancedAttr(this.swimAmpArr)
-    this.fadeAttr = makeInstancedAttr(this.fadeArr)
-    this.bindInstanced(geometry)
+    this.colors = colors
+    this.species[0].dynamicAttrs = this.bindInstanced(geometry)
     this.mesh.instanceMatrix.needsUpdate = true
 
     void this.tryUpgradeToGltf()
@@ -478,12 +476,29 @@ export class FishSchool {
     return mesh
   }
 
-  /** Every species draws the same per-instance arrays, so the buffers are shared. */
-  private bindInstanced(geometry: THREE.BufferGeometry): void {
-    geometry.setAttribute('instanceColorAttr', this.colorAttr)
-    geometry.setAttribute('aSwimPhase', this.swimPhaseAttr)
-    geometry.setAttribute('aSwimAmp', this.swimAmpAttr)
-    geometry.setAttribute('aFade', this.fadeAttr)
+  /**
+   * Every species reads the same per-instance arrays, but each geometry gets
+   * its own attribute objects: three keys its GL buffers and vertex-array state
+   * by attribute identity, so two geometries sharing one attribute end up
+   * sharing — and fighting over — a single buffer. Returns the attributes whose
+   * arrays change every frame, for the owning species slot to flag.
+   */
+  private bindInstanced(geometry: THREE.BufferGeometry): THREE.InstancedBufferAttribute[] {
+    geometry.setAttribute(
+      'instanceColorAttr',
+      new THREE.InstancedBufferAttribute(this.colors, 3),
+    )
+    const dynamic: THREE.InstancedBufferAttribute[] = []
+    for (const [name, array] of [
+      ['aSwimPhase', this.swimPhaseArr],
+      ['aSwimAmp', this.swimAmpArr],
+      ['aFade', this.fadeArr],
+    ] as const) {
+      const attr = makeInstancedAttr(array)
+      geometry.setAttribute(name, attr)
+      dynamic.push(attr)
+    }
+    return dynamic
   }
 
   /** Size is consistent within a school: school base × a few percent of jitter. */
@@ -535,7 +550,7 @@ export class FishSchool {
     geometry: THREE.BufferGeometry,
     material: THREE.MeshStandardMaterial,
   ): void {
-    this.bindInstanced(geometry)
+    const dynamicAttrs = this.bindInstanced(geometry)
 
     const uniforms = createFishShaderUniforms(this.reducedMotion)
     // No animation in the model: the body bend is the only thing that keeps the
@@ -561,6 +576,7 @@ export class FishSchool {
       scaleMul: coralFishVisual.scale,
       beatScale: coralFishVisual.beatScale,
       maxYaw: coralFishVisual.maxYaw,
+      dynamicAttrs,
     })
 
     for (let i = 0; i < count; i++) {
@@ -574,7 +590,8 @@ export class FishSchool {
   }
 
   private instanceTint(i: number): THREE.Color {
-    return new THREE.Color(this.colorAttr.getX(i), this.colorAttr.getY(i), this.colorAttr.getZ(i))
+    const o = i * 3
+    return new THREE.Color(this.colors[o], this.colors[o + 1], this.colors[o + 2])
   }
 
   private applyGltfModel(
@@ -586,7 +603,7 @@ export class FishSchool {
     const oldMat = slot.material
 
     const count = this.boids.length
-    this.bindInstanced(geometry)
+    slot.dynamicAttrs = this.bindInstanced(geometry)
 
     const uniforms = createFishShaderUniforms(this.reducedMotion)
 
@@ -841,10 +858,10 @@ export class FishSchool {
       if (b.position.x > this.schoolMaxX[id]) this.schoolMaxX[id] = b.position.x
     }
 
-    for (const slot of this.species) slot.mesh.instanceMatrix.needsUpdate = true
-    this.swimPhaseAttr.needsUpdate = true
-    this.swimAmpAttr.needsUpdate = true
-    this.fadeAttr.needsUpdate = true
+    for (const slot of this.species) {
+      slot.mesh.instanceMatrix.needsUpdate = true
+      for (const attr of slot.dynamicAttrs) attr.needsUpdate = true
+    }
 
     this.commitRetirements()
   }
