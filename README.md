@@ -45,14 +45,27 @@ Edit `src/aquarium/config.ts`:
 | `fishCounts.mobile` | Fish on narrow / touch devices (default `28`) |
 | `fishCounts.reducedMotion` | Fish when `prefers-reduced-motion` is on (default `12`) |
 | `palette.fish` | Per-instance tint palette (multiplies the glTF base color) |
-| `fishVisual.scaleMin` / `scaleMax` | Per-instance size range |
+| `fishVisual.scaleMin` / `scaleMax` | Base size range **per school** (size is consistent within a school) |
+| `fishVisual.sizeJitter` | Size variation between fish of the same school (default ±4.5%) |
 | `fishVisual.tintStrength` | How strong the tint palette is |
 | `fishVisual.roughness` / `metalness` | PBR response under caustics / rays |
+| `fishVisual.rimColor` / `rimStrength` | Teal rim light that lifts the fish off the turquoise water |
+| `fishVisual.tailBeatHz` | Tail beats per second at cruise speed (scales with actual speed) |
+| `fishVisual.fadeInSeconds` / `fadeOutSeconds` | Spawn / despawn opacity ramp — fish never pop in or out |
 | `palette.fog` | Fog / distant fade (teal matched to seafloor photo) |
 | `palette.reefTint` / `reefVisual.*` | Background reef rows: depth, apparent size, haze, sway |
 | `schoolDepth.front` / `back` | Depth band the school stays in (reef sits behind `back`) |
-| `flock.*` | Boids tuning |
+| `schoolBand.low` / `high` | Vertical swim band as a fraction of the view — keeps fish off the reef |
+| `flock.schools` | Number of schools on desktop (mobile uses 2, reduced motion 1) |
+| `flock.*` | Boids tuning: alignment / cohesion / separation, speed, turn-rate cap |
+| `schoolPath.*` | How each school's shared leader sweeps the scene, and split / merge timing |
 | `camera.mouseParallax` | Mouse parallax strength |
+
+Each school steers toward one slowly drifting leader target, so the group sweeps
+across the scene together, U-turns off-frame, and occasionally splits into two
+sub-groups before merging back. Run `npm run verify:aquarium` to check the
+orientation, reef layout, shader patches, and a headless 150 s swim simulation
+(cohesion, turn rate, swim band, and pop-free respawns).
 
 Right-click the desktop for **Reduce fish count**. When windows cover most of the screen, the aquarium automatically lowers quality.
 

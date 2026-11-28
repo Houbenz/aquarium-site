@@ -80,6 +80,7 @@ export class Aquarium {
 
     const count = resolveFishCount(this.isMobile, this.reducedMotion)
     this.school = new FishSchool(count, this.reducedMotion)
+    this.school.setViewport(this.camera)
     this.scene.add(this.school.mesh)
     this.fishParallaxBase.copy(this.school.mesh.position)
 
@@ -188,6 +189,7 @@ export class Aquarium {
     this.camera.updateProjectionMatrix()
     this.renderer.setSize(w, h)
     this.reef.setViewport(this.camera)
+    this.school.setViewport(this.camera)
   }
 
   private tick(): void {

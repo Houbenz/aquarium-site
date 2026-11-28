@@ -3,7 +3,7 @@
  * Chrome-only glass SVGs (app-window) from withicons (MIT) — see LICENSE-withicons.txt
  */
 
-import appWindowUrl from '../assets/icons/glass/app-window.svg'
+import appWindowUrl from '../assets/icons/3d/windows.webp'
 import briefcaseUrl from '../assets/icons/3d/briefcase.webp'
 import carUrl from '../assets/icons/3d/car.webp'
 import clockUrl from '../assets/icons/3d/clock.webp'

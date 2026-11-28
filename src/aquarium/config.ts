@@ -35,15 +35,32 @@ export const fishVisual = {
   modelUrl: '/models/fish/scene.gltf',
   /** Nose-to-tail length in world units before per-instance scale. */
   targetLength: 1.15,
-  scaleMin: 0.85,
-  scaleMax: 1.35,
+  /** Base scale per school — size is consistent inside one school. */
+  scaleMin: 0.94,
+  scaleMax: 1.12,
+  /** Peak-to-peak size variation between fish of the same school. */
+  sizeJitter: 0.09,
   /** How strongly palette.fish multiplies the base texture (0 = texture only). */
   tintStrength: 0.42,
-  roughness: 0.48,
-  metalness: 0.04,
-  speedMin: 0.82,
-  speedMax: 1.22,
-  swimAmplitude: 0.14,
+  roughness: 0.46,
+  metalness: 0.05,
+  /** Per-fish cruise multiplier — small, so a school stays tight. */
+  speedMin: 0.95,
+  speedMax: 1.06,
+  swimAmplitude: 0.13,
+  /** Tail beats per second at cruise speed. */
+  tailBeatHz: 1.5,
+  /** Teal rim term so flanks read against the turquoise backdrop. */
+  rimColor: 0x7fd6ea,
+  rimStrength: 0.5,
+  rimPower: 2.4,
+  /** Spawn / despawn ramp in seconds (randomised per fish within ±15%). */
+  fadeInSeconds: 1.1,
+  fadeOutSeconds: 0.9,
+  /** Scale at the dim end of the fade ramp. */
+  fadeScale: 0.7,
+  /** Stagger of the page-load fade-in across the school. */
+  loadStagger: 0.55,
 } as const
 
 export const aquariumBounds = {
@@ -61,15 +78,61 @@ export const schoolDepth = {
   back: -9,
 } as const
 
+/**
+ * Boids weights are steering gains in world units/s² (forces are integrated
+ * with dt), tuned for cohesive schooling rather than scattered wandering.
+ */
 export const flock = {
-  neighborRadius: 3.2,
-  separationRadius: 1.1,
-  alignmentWeight: 0.08,
-  cohesionWeight: 0.04,
-  separationWeight: 0.22,
-  maxSpeed: 1.8,
-  maxForce: 0.045,
-  wanderStrength: 0.012,
+  /** Schools on a wide desktop view; mobile uses two, reduced motion one. */
+  schools: 3,
+  neighborRadius: 4.4,
+  separationRadius: 1.05,
+  alignmentWeight: 1.6,
+  cohesionWeight: 1.15,
+  separationWeight: 2.9,
+  /** Pull toward the fish's slot in the school cloud. */
+  targetWeight: 1.45,
+  /** Push back into the swim band / depth slab. */
+  boundsWeight: 2.6,
+  /** Radius of the slot cloud each school keeps its fish in. */
+  slotRadius: 2.5,
+  cruiseSpeed: 2,
+  maxSpeed: 3.3,
+  /** Steering acceleration cap. */
+  maxForce: 4.2,
+  /** Heading change cap in rad/s — keeps turns graceful. */
+  maxTurnRate: 1.5,
+  /** Amplitude of the smooth per-fish jitter (units/s²). */
+  wanderStrength: 0.55,
+} as const
+
+/** Motion of the shared school leader each school's fish steer toward. */
+export const schoolPath = {
+  /** Leader cruise along X in units/s. */
+  speed: 1.3,
+  /** Patrol limit as a fraction of the visible half-width. */
+  travelMargin: 1.15,
+  /** X beyond which a fish is recycled, as a fraction of the half-width. */
+  exitMargin: 2.1,
+  /** Leader sway across the swim band / depth slab (0..1 of the half-extent). */
+  yAmplitude: 0.52,
+  zAmplitude: 0.6,
+  /** Seconds a school swims together before considering a split. */
+  mergedHold: [15, 28],
+  /** Seconds a split is held before merging back. */
+  splitHold: [6, 12],
+  /** Peak separation of the two sub-groups. */
+  splitDistance: 5.6,
+  /** Chance the leader wraps to the far edge instead of turning around. */
+  wrapChance: 0.35,
+} as const
+
+/** Vertical swim band, as fractions of the visible half-height. */
+export const schoolBand = {
+  /** Floor — keeps the school clear of the reef row at the bottom. */
+  low: -0.5,
+  /** Ceiling. */
+  high: 0.62,
 } as const
 
 export const camera = {
