@@ -76,7 +76,7 @@ export class Aquarium {
 
     this.reef = new ReefDecor(this.reducedMotion)
     this.scene.add(this.reef.group)
-    this.reef.setAspect(this.camera.aspect)
+    this.reef.setViewport(this.camera)
 
     const count = resolveFishCount(this.isMobile, this.reducedMotion)
     this.school = new FishSchool(count, this.reducedMotion)
@@ -187,7 +187,7 @@ export class Aquarium {
     this.camera.aspect = w / Math.max(h, 1)
     this.camera.updateProjectionMatrix()
     this.renderer.setSize(w, h)
-    this.reef.setAspect(this.camera.aspect)
+    this.reef.setViewport(this.camera)
   }
 
   private tick(): void {
