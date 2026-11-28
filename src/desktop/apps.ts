@@ -229,7 +229,7 @@ function renderWelcome(openApp: OpenAppFn): HTMLElement {
 function renderAbout(): HTMLElement {
   const root = el('div', 'doc-app')
   const pre = el('pre', 'doc-body')
-  pre.textContent = `About.txt — ${person.name}\n${'─'.repeat(40)}\n\n${person.about}\n\n— ${person.title}\n  ${person.location}\n\nCredits\n${'─'.repeat(40)}\nSmall 3D fish model by RBG_illustrations (CC BY 4.0)\nhttps://sketchfab.com/3d-models/lowpoly-fish-846b8fd265ce418787e10dcd98423c0e\n\n3D icons from 3dicons.co by Vijay Verma (CC0 1.0)\nhttps://3dicons.co`
+  pre.textContent = `About.txt — ${person.name}\n${'─'.repeat(40)}\n\n${person.about}\n\n— ${person.title}\n  ${person.location}\n\nCredits\n${'─'.repeat(40)}\nSmall 3D fish model by RBG_illustrations (CC BY 4.0)\nhttps://sketchfab.com/3d-models/lowpoly-fish-846b8fd265ce418787e10dcd98423c0e\n\nReef models: Coral Reef and Underwater Scenery pack from 3dassets.dev (CC0 1.0)\nhttps://3dassets.dev/packs/underwater-reef-worlds\n\nSeafloor photo by Jess Loiterton on Pexels (Pexels License)\nhttps://www.pexels.com/photo/clear-blue-ocean-underwater-5231680/\n\n3D icons from 3dicons.co by Vijay Verma (CC0 1.0)\nhttps://3dicons.co`
   root.append(pre)
   return root
 }
@@ -475,6 +475,35 @@ function renderCv(): HTMLElement {
   license.textContent = 'CC BY 4.0'
   credit.append(license)
   pre.append(credit)
+
+  const reefCredit = el('p')
+  reefCredit.append(document.createTextNode('Reef models: '))
+  const reefPack = el('a')
+  reefPack.href = 'https://3dassets.dev/packs/underwater-reef-worlds'
+  reefPack.target = '_blank'
+  reefPack.rel = 'noopener noreferrer'
+  reefPack.textContent = 'Coral Reef and Underwater Scenery'
+  reefCredit.append(reefPack)
+  reefCredit.append(document.createTextNode(' from 3dassets.dev — '))
+  const reefLicense = el('a')
+  reefLicense.href = 'https://creativecommons.org/publicdomain/zero/1.0/'
+  reefLicense.target = '_blank'
+  reefLicense.rel = 'noopener noreferrer'
+  reefLicense.textContent = 'CC0 1.0'
+  reefCredit.append(reefLicense)
+  pre.append(reefCredit)
+
+  const seafloorCredit = el('p')
+  seafloorCredit.append(document.createTextNode('Seafloor photo by Jess Loiterton on '))
+  const pexels = el('a')
+  pexels.href = 'https://www.pexels.com/photo/clear-blue-ocean-underwater-5231680/'
+  pexels.target = '_blank'
+  pexels.rel = 'noopener noreferrer'
+  pexels.textContent = 'Pexels'
+  seafloorCredit.append(pexels)
+  seafloorCredit.append(document.createTextNode(' — Pexels License'))
+  pre.append(seafloorCredit)
+
   const iconsCredit = el('p')
   iconsCredit.append(document.createTextNode('3D icons from '))
   const iconsSite = el('a')

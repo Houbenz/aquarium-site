@@ -83,14 +83,17 @@ export class UnderwaterEnvironment {
   private particleStep = 1
 
   constructor(reducedMotion: boolean) {
-    // Gradient backdrop sphere (inside-out)
-    const bgGeo = new THREE.SphereGeometry(60, 32, 24)
-    const bgMat = new THREE.ShaderMaterial({
+    // Soft atmospheric haze only — opaque backdrop removed so the fixed
+    // CSS seafloor.webp shows through the transparent WebGL canvas.
+    const hazeGeo = new THREE.SphereGeometry(55, 24, 16)
+    const hazeMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
+      transparent: true,
       depthWrite: false,
+      blending: THREE.NormalBlending,
       uniforms: {
         uDeep: { value: new THREE.Color(palette.waterDeep) },
-        uMid: { value: new THREE.Color(palette.waterMid) },
+        uMid: { value: new THREE.Color(palette.fog) },
         uShallow: { value: new THREE.Color(palette.waterShallow) },
       },
       vertexShader: /* glsl */ `
@@ -107,13 +110,15 @@ export class UnderwaterEnvironment {
         uniform vec3 uShallow;
         void main() {
           float h = normalize(vPos).y * 0.5 + 0.5;
-          vec3 col = mix(uDeep, uMid, smoothstep(0.0, 0.45, h));
-          col = mix(col, uShallow, smoothstep(0.55, 1.0, h));
-          gl_FragColor = vec4(col, 1.0);
+          vec3 col = mix(uDeep, uMid, smoothstep(0.0, 0.5, h));
+          col = mix(col, uShallow, smoothstep(0.6, 1.0, h));
+          // Keep mostly transparent so the photo backdrop reads; tint edges/top
+          float a = mix(0.22, 0.08, smoothstep(0.15, 0.85, h));
+          gl_FragColor = vec4(col, a);
         }
       `,
     })
-    this.group.add(new THREE.Mesh(bgGeo, bgMat))
+    this.group.add(new THREE.Mesh(hazeGeo, hazeMat))
 
     // Caustic floor plane
     this.causticMat = new THREE.ShaderMaterial({

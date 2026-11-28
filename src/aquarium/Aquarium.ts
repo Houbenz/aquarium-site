@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { camera as camConfig, fishCounts, palette } from './config'
 import { UnderwaterEnvironment } from './environment'
 import { FishSchool, resolveFishCount } from './fishSchool'
+import { ReefDecor } from './reefDecor'
 
 export type AquariumQuality = 'high' | 'low'
 
@@ -17,6 +18,7 @@ export class Aquarium {
   private readonly clock = new THREE.Clock()
   private readonly school: FishSchool
   private readonly environment: UnderwaterEnvironment
+  private readonly reef: ReefDecor
   private readonly mouse = new THREE.Vector2(0, 0)
   private readonly targetMouse = new THREE.Vector2(0, 0)
   private scrollProgress = 0
@@ -33,6 +35,7 @@ export class Aquarium {
   private disturbNdc: THREE.Vector2 | null = null
   private disturbRadius = 0
   private frameSkip = 0
+  private readonly fishParallaxBase = new THREE.Vector3()
 
   constructor(container: HTMLElement, options: AquariumOptions = {}) {
     this.container = container
@@ -42,12 +45,13 @@ export class Aquarium {
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: !this.isMobile,
-      alpha: false,
+      alpha: true,
       powerPreference: 'high-performance',
     })
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.isMobile ? 1.5 : 2))
     this.renderer.setSize(container.clientWidth, container.clientHeight)
-    this.renderer.setClearColor(palette.waterDeep, 1)
+    this.renderer.setClearColor(palette.fog, 0)
+    this.renderer.domElement.style.background = 'transparent'
     container.appendChild(this.renderer.domElement)
 
     this.camera = new THREE.PerspectiveCamera(
@@ -58,30 +62,39 @@ export class Aquarium {
     )
     this.camera.position.set(0, camConfig.baseY, 10)
 
-    this.scene.fog = new THREE.FogExp2(palette.fog, 0.045)
+    this.scene.fog = new THREE.FogExp2(palette.fog, 0.038)
 
-    const ambient = new THREE.AmbientLight(0x4a7a9a, 0.7)
-    const key = new THREE.DirectionalLight(0xb8dce8, 1.1)
+    const ambient = new THREE.AmbientLight(0x4a8aaa, 0.75)
+    const key = new THREE.DirectionalLight(0xb8dce8, 1.05)
     key.position.set(2, 12, 4)
-    const fill = new THREE.DirectionalLight(0x1a4a6a, 0.35)
+    const fill = new THREE.DirectionalLight(0x1a5a6a, 0.4)
     fill.position.set(-4, -2, -3)
     this.scene.add(ambient, key, fill)
 
     this.environment = new UnderwaterEnvironment(this.reducedMotion)
     this.scene.add(this.environment.group)
 
+    this.reef = new ReefDecor(this.reducedMotion)
+    this.scene.add(this.reef.group)
+    this.reef.setAspect(this.camera.aspect)
+
     const count = resolveFishCount(this.isMobile, this.reducedMotion)
     this.school = new FishSchool(count, this.reducedMotion)
     this.scene.add(this.school.mesh)
+    this.fishParallaxBase.copy(this.school.mesh.position)
 
     this.onResize = this.onResize.bind(this)
     this.onPointerMove = this.onPointerMove.bind(this)
     this.onScroll = this.onScroll.bind(this)
+    this.onDeviceOrientation = this.onDeviceOrientation.bind(this)
     window.addEventListener('resize', this.onResize)
     window.addEventListener('pointermove', this.onPointerMove, { passive: true })
     if (!this.onDesktop) {
       window.addEventListener('scroll', this.onScroll, { passive: true })
       this.onScroll()
+    }
+    if (!this.reducedMotion && window.DeviceOrientationEvent) {
+      window.addEventListener('deviceorientation', this.onDeviceOrientation, { passive: true })
     }
 
     this.tick = this.tick.bind(this)
@@ -155,6 +168,14 @@ export class Aquarium {
     this.targetMouse.set(x, y)
   }
 
+  private onDeviceOrientation(e: DeviceOrientationEvent): void {
+    if (this.reducedMotion || e.beta == null || e.gamma == null) return
+    // Gentle tilt contribution (phones); pointer still dominates when present
+    const nx = THREE.MathUtils.clamp((e.gamma ?? 0) / 30, -1, 1)
+    const ny = THREE.MathUtils.clamp(((e.beta ?? 45) - 45) / 30, -1, 1)
+    this.targetMouse.lerp(new THREE.Vector2(nx, ny), 0.35)
+  }
+
   private onScroll(): void {
     const max = Math.max(document.documentElement.scrollHeight - window.innerHeight, 1)
     this.targetScroll = window.scrollY / max
@@ -166,6 +187,7 @@ export class Aquarium {
     this.camera.aspect = w / Math.max(h, 1)
     this.camera.updateProjectionMatrix()
     this.renderer.setSize(w, h)
+    this.reef.setAspect(this.camera.aspect)
   }
 
   private tick(): void {
@@ -190,7 +212,8 @@ export class Aquarium {
     }
 
     const depth = this.scrollProgress * camConfig.depthPerScroll * (this.onDesktop ? 0.25 : 1)
-    const parallax = this.reducedMotion ? 0 : camConfig.mouseParallax * (this.onDesktop ? 0.55 : 1)
+    // Camera parallax kept mild — depth layers do most of the motion against fixed CSS bg
+    const parallax = this.reducedMotion ? 0 : camConfig.mouseParallax * (this.onDesktop ? 0.28 : 0.55)
 
     this.camera.position.x = this.mouse.x * parallax
     this.camera.position.y = camConfig.baseY - depth + this.mouse.y * parallax * 0.35
@@ -202,7 +225,19 @@ export class Aquarium {
     )
 
     const fog = this.scene.fog as THREE.FogExp2
-    fog.density = 0.038 + this.scrollProgress * 0.035
+    fog.color.set(palette.fog)
+    fog.density = 0.032 + this.scrollProgress * 0.028
+
+    this.reef.setParallaxTarget(this.mouse.x, this.mouse.y)
+    this.reef.update(time, dt)
+
+    // Mid-depth fish shift with reef parallax (less than near reef, more than far)
+    const fp = this.reef.getFishParallax()
+    this.school.mesh.position.set(
+      this.fishParallaxBase.x + fp.x * 0.7,
+      this.fishParallaxBase.y + fp.y * 0.35,
+      this.fishParallaxBase.z,
+    )
 
     this.environment.update(time, dt, depth)
     this.school.update(dt, time, depth)
@@ -219,7 +254,9 @@ export class Aquarium {
     window.removeEventListener('resize', this.onResize)
     window.removeEventListener('pointermove', this.onPointerMove)
     window.removeEventListener('scroll', this.onScroll)
+    window.removeEventListener('deviceorientation', this.onDeviceOrientation)
     this.school.dispose()
+    this.reef.dispose()
     this.environment.dispose()
     this.renderer.dispose()
     this.renderer.domElement.remove()

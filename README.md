@@ -19,7 +19,7 @@ npm run preview  # preview the production build
 ## Stack
 
 - [Vite](https://vitejs.dev/) + TypeScript
-- [three.js](https://threejs.org/) — WebGL aquarium wallpaper (instanced fish, boids, caustics, rays)
+- [three.js](https://threejs.org/) — WebGL aquarium wallpaper (instanced fish, reef decor, caustics, rays over a fixed seafloor photo)
 - Vanilla DOM window manager (drag, resize, snap, minimize, maximize)
 
 ## Desktop shortcuts
@@ -48,7 +48,8 @@ Edit `src/aquarium/config.ts`:
 | `fishVisual.scaleMin` / `scaleMax` | Per-instance size range |
 | `fishVisual.tintStrength` | How strong the tint palette is |
 | `fishVisual.roughness` / `metalness` | PBR response under caustics / rays |
-| `palette.waterDeep` / `waterMid` / `waterShallow` | Background water gradient |
+| `palette.fog` | Fog / distant fade (teal matched to seafloor photo) |
+| `palette.reefTint` / `reefVisual.*` | Reef decor tint, sway, shelf layout |
 | `flock.*` | Boids tuning |
 | `camera.mouseParallax` | Mouse parallax strength |
 
@@ -79,12 +80,20 @@ Small 3D fish model by [RBG_illustrations](https://sketchfab.com/RBG_illustratio
 [Lowpoly Fish](https://sketchfab.com/3d-models/lowpoly-fish-846b8fd265ce418787e10dcd98423c0e) —
 licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
+Reef scenery models (`public/models/reef/*.glb`): [Coral Reef and Underwater Scenery](https://3dassets.dev/packs/underwater-reef-worlds) pack from [3dassets.dev](https://3dassets.dev) —
+[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+
+Seafloor backdrop (`public/bg/seafloor.webp`): [Clear Blue Ocean Underwater](https://www.pexels.com/photo/clear-blue-ocean-underwater-5231680/) by Jess Loiterton on [Pexels](https://www.pexels.com/license/) —
+Pexels License (free, no attribution required).
+
 Desktop and UI icons: [3dicons.co](https://3dicons.co) by Vijay Verma —
 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
 (see `src/assets/icons/3d/LICENSE-3dicons.txt`).
 
 A few chrome-only glass SVGs (e.g. app-window) from [with icons](https://withicons.com/) —
 [MIT License](./LICENSE-withicons.txt).
+
+Full asset notes also live in `public/ASSETS-CREDITS.txt`.
 
 ## License
 

@@ -4,10 +4,13 @@ export const palette = {
   waterDeep: 0x021a2e,
   waterMid: 0x0a3d5c,
   waterShallow: 0x1a6b8a,
-  fog: 0x041e33,
+  /** Teal matched to seafloor.webp so distant fish fade into the photo. */
+  fog: 0x0c5466,
   ray: 0x7ec8e3,
   caustic: 0xa8e6ff,
   particle: 0xb8e0f0,
+  /** Soft multiply tint for reef GLBs to harmonize with the teal palette. */
+  reefTint: 0xb8dce8,
   /** Per-instance tint multiply for the glTF school (and procedural fallback). */
   fish: [
     0xd4a574, // warm sand
@@ -65,4 +68,18 @@ export const camera = {
   depthPerScroll: 8,
   mouseParallax: 1.4,
   lookAhead: 2.5,
+} as const
+
+/** Stylized clay reef pack under public/models/reef (CC0). Metres, +Y up. */
+export const reefVisual = {
+  basePath: '/models/reef',
+  /** Soft multiply toward palette.reefTint (0 = texture only). */
+  tintStrength: 0.28,
+  swayAmplitude: 0.045,
+  swaySpeed: 1.05,
+  anemonePulse: 0.035,
+  /** World-space Y band for the reef shelf (bottom ~25% of the view). */
+  shelfY: -4.2,
+  /** Horizontal half-span at reference aspect; scaled by aspect on resize. */
+  halfWidth: 11,
 } as const

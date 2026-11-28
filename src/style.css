@@ -39,22 +39,41 @@ body {
   font-family: var(--font-ui);
   font-weight: 300;
   color: var(--ink);
-  background: #021a2e;
+  background: #0a3d4a;
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
 }
 
+/* Fixed seafloor photo behind the transparent WebGL canvas (cover-fit). */
 #aquarium {
   position: fixed;
   inset: 0;
   z-index: 0;
   pointer-events: none;
+  background-color: #0a3d4a;
+  background-image:
+    radial-gradient(
+      ellipse 75% 70% at 50% 45%,
+      transparent 35%,
+      rgba(2, 28, 40, 0.55) 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(4, 42, 55, 0.42) 0%,
+      rgba(6, 55, 68, 0.28) 40%,
+      rgba(2, 30, 42, 0.5) 100%
+    ),
+    url('/bg/seafloor.webp');
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
 }
 
 #aquarium canvas {
   display: block;
   width: 100%;
   height: 100%;
+  background: transparent;
 }
 
 #app {
